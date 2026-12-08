@@ -56,6 +56,7 @@
 #include "shader_cache.h"
 #include "shader_capture.h"
 #include "texture_loader.h"
+#include "texture_pack.h"
 #include "../../cyrillic_fonts.h"
 #include "../../aspect_ratio.h"
 #include "../../keyboard_prompts.h"
@@ -290,6 +291,15 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       // Split-screen: the guest's own picture of a replaced button, for the
       // gamepad player's part of the screen (see keyboard_prompts.h).
       std::unique_ptr<CachedTexture> guest;
+      // Texture pack (texture_pack.h): the file's picture in place of the
+      // guest's, in `pack_host`'s format (`host` points at it).
+      bool pack = false;
+      std::unique_ptr<HostTextureFormat> pack_host;
+      // Reloaded in close succession (a video, a texture drawn into by the
+      // CPU): neither dumped nor replaced.
+      bool dynamic = false;
+      uint32_t rapid_uploads = 0;
+      uint64_t last_upload_frame = UINT64_MAX;
     };
 
     struct PipelineKey
@@ -4559,6 +4569,131 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       return true;
     }
 
+    // The texture pack's picture for the texture (texture_pack.h), if it has
+    // one: created in the file's format and size, with the file's mips. On
+    // failure `t` is left as it was.
+    bool CreatePackTexture(CachedTexture &t, uint64_t fingerprint)
+    {
+      texture_pack::DdsImage img;
+      if (!texture_pack::Load(fingerprint, img))
+      {
+        return false;
+      }
+      auto host = std::make_unique<HostTextureFormat>(
+          texture_pack::ReplacementFormat(img.format, GetHostTextureFormat(t.desc.format)));
+      uint32_t block = host->host_block;
+      D3D12_RESOURCE_DESC rd = {};
+      rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+      // Block-compressed resources are whole blocks wide and high.
+      rd.Width = (img.width + block - 1) / block * block;
+      rd.Height = (img.height + block - 1) / block * block;
+      rd.DepthOrArraySize = 1;
+      rd.MipLevels = uint16_t(img.levels.size());
+      rd.Format = host->resource;
+      rd.SampleDesc.Count = 1;
+
+      uint32_t subresources = uint32_t(img.levels.size());
+      g.footprints.resize(subresources);
+      g.footprint_rows.resize(subresources);
+      g.footprint_row_bytes.resize(subresources);
+      UINT64 total = 0;
+      g.device->GetCopyableFootprints(&rd, 0, subresources, 0, g.footprints.data(), g.footprint_rows.data(),
+                                      g.footprint_row_bytes.data(), &total);
+      if (total == UINT64_MAX || total > kUploadSize / 2)
+      {
+        NativeLog("texture pack: %s is too large (%ux%u)\n", texture_pack::FingerprintName(fingerprint).c_str(),
+                  img.width, img.height);
+        texture_pack::MarkUnusable(fingerprint);
+        return false;
+      }
+      ComPtr<ID3D12Resource> resource;
+      D3D12_HEAP_PROPERTIES hp = {D3D12_HEAP_TYPE_DEFAULT};
+      D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COPY_DEST;
+      ++g.resources_created;
+      HRESULT hr =
+          g.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(&resource));
+      if (FAILED(hr))
+      {
+        NativeLog("texture pack: %s: texture creation failed (0x%08X), format %u %ux%u levels %u\n",
+                  texture_pack::FingerprintName(fingerprint).c_str(), unsigned(hr), unsigned(rd.Format),
+                  unsigned(rd.Width), rd.Height, subresources);
+        texture_pack::MarkUnusable(fingerprint);
+        return false;
+      }
+      void *mapped = nullptr;
+      D3D12_GPU_VIRTUAL_ADDRESS gpu = Upload(nullptr, total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &mapped);
+      if (!gpu)
+      {
+        FlushAndWait();
+        gpu = Upload(nullptr, total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &mapped);
+      }
+      if (!gpu)
+      {
+        DeferRelease(std::move(resource));
+        return false;
+      }
+      uint64_t base_offset = gpu - CurrentFrame().upload->GetGPUVirtualAddress();
+      for (uint32_t level = 0; level < subresources; ++level)
+      {
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp = g.footprints[level];
+        const texture_pack::DdsLevel &l = img.levels[level];
+        uint8_t *dst = static_cast<uint8_t *>(mapped) + fp.Offset;
+        uint32_t rows = g.footprint_rows[level];
+        uint32_t row_bytes = uint32_t(g.footprint_row_bytes[level]);
+        // Padding of a level that is not whole blocks in the file.
+        if (rows > l.rows || row_bytes > l.row_bytes)
+        {
+          std::memset(dst, 0, size_t(fp.Footprint.RowPitch) * rows);
+        }
+        uint32_t copy_rows = std::min(rows, l.rows), copy_bytes = std::min(row_bytes, l.row_bytes);
+        for (uint32_t y = 0; y < copy_rows; ++y)
+        {
+          std::memcpy(dst + size_t(y) * fp.Footprint.RowPitch, img.data.data() + l.offset + size_t(y) * l.row_bytes,
+                      copy_bytes);
+        }
+        fp.Offset += base_offset;
+        D3D12_TEXTURE_COPY_LOCATION dl = {resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+        dl.SubresourceIndex = level;
+        D3D12_TEXTURE_COPY_LOCATION sl = {CurrentFrame().upload.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+        sl.PlacedFootprint = fp;
+        GpuMark(kGpuUpload);
+        g.list->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
+      }
+      Transition(resource.Get(), state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+      g.texture_upload_bytes += total;
+
+      DeferRelease(std::move(t.resource));
+      if (t.guest)
+      {
+        DeferRelease(std::move(t.guest->resource));
+        t.guest.reset();
+      }
+      t.resource = std::move(resource);
+      t.state = state;
+      t.pack_host = std::move(host);
+      t.host = t.pack_host.get();
+      t.mip_levels = subresources;
+      t.array_size = 1;
+      t.depth = 1;
+      t.pack = true;
+      t.replaced = t.prompt = false;
+      t.loaded = true;
+      return true;
+    }
+
+    // Back to the guest's own texture after a pack picture (its memory was
+    // rewritten). False if the resource cannot be created.
+    bool DropPackTexture(CachedTexture &t)
+    {
+      DeferRelease(std::move(t.resource));
+      t.pack = false;
+      t.loaded = false;
+      t.host = &GetHostTextureFormat(t.desc.format);
+      t.pack_host.reset();
+      t.validated_frame = UINT64_MAX;
+      return CreateTextureResource(t);
+    }
+
     // Our picture for a guest texture: keyboard_prompts' button page or a font
     // page with Cyrillic letters (cyrillic_fonts). False if the texture is the
     // guest's own; with `rgba` null only says whether it is replaced.
@@ -4770,6 +4905,34 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       // buttons: a texture that can be one is looked at again.
       uint32_t prompts_generation = ao2::prompts::Generation();
       bool prompts_switched = t.prompts_generation != prompts_generation;
+      if (t.pack)
+      {
+        // The pack's picture for as long as the guest's data stays the same.
+        if (t.validated_frame != g.frame_number)
+        {
+          t.validated_frame = g.frame_number;
+          uint32_t now = g.write_epoch.load(std::memory_order_relaxed);
+          bool changed = prompts_switched && ao2::prompts::MayBeButton(uint32_t(desc.format), desc.width, desc.height);
+          if (!changed && t.checked_epoch != now)
+          {
+            changed = WrittenSince(desc.base_address, desc.base_size, t.epoch) ||
+                      WrittenSince(desc.mip_address, desc.mip_size, t.epoch);
+            t.checked_epoch = now;
+          }
+          if (changed)
+          {
+            t.prompts_generation = prompts_generation;
+            if (!DropPackTexture(t))
+            {
+              t.failed = true;
+              return nullptr;
+            }
+            // Reloaded (and looked up in the pack again) below.
+            return GetTextureSlow(fetch);
+          }
+        }
+        return &t;
+      }
       if (t.replaced)
       {
         // Ours for as long as the guest's page is there: memory reused for
@@ -4874,6 +5037,29 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
                       desc.height, picture_w, picture_h);
             return &t;
           }
+          // Texture pack: the file for this picture, or a dump of it.
+          uint64_t fingerprint = 0;
+          if (t.loaded && !t.dynamic)
+          {
+            // Reloaded again within two frames: a few times in a row and it
+            // is a picture that changes all the time.
+            t.rapid_uploads = g.frame_number - t.last_upload_frame <= 2 ? t.rapid_uploads + 1 : 0;
+            t.dynamic = t.rapid_uploads >= 4;
+          }
+          t.last_upload_frame = g.frame_number;
+          if (!t.dynamic && (texture_pack::PackEnabled() || texture_pack::DumpEnabled()) &&
+              texture_pack::Eligible(desc))
+          {
+            fingerprint = texture_pack::Fingerprint(desc);
+          }
+          if (fingerprint && texture_pack::PackEnabled() && CreatePackTexture(t, fingerprint))
+          {
+            t.checked_epoch = t.epoch;
+            NativeLog("texture %08X (%ux%u) replaced by the pack's %s (%ux%u)\n", desc.base_address, desc.width,
+                      desc.height, texture_pack::FingerprintName(fingerprint).c_str(),
+                      unsigned(t.resource->GetDesc().Width), t.resource->GetDesc().Height);
+            return &t;
+          }
           auto upload_start = std::chrono::steady_clock::now();
           t.loaded = UploadTexture(t);
           uint64_t upload_ns = Elapsed(upload_start);
@@ -4883,6 +5069,10 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
           if (!t.loaded)
           {
             t.validated_frame = UINT64_MAX;
+          }
+          else if (fingerprint && texture_pack::DumpEnabled())
+          {
+            texture_pack::Dump(fingerprint, desc);
           }
         }
       }
