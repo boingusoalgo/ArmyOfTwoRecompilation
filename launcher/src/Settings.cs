@@ -23,6 +23,8 @@ namespace AO2Launcher
             { "fps", "240" },
             { "fps_overlay", "0" },
             { "aniso", "0" },
+            { "texture_pack", "0" },
+            { "texture_dump", "0" },
             { "aa", "off" },
             { "ao", "off" },
             { "motion_blur", "0" },

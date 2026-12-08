@@ -1660,6 +1660,12 @@ namespace AO2Launcher
                     "and the input lag grows a little."),
                 Toggle("Anisotropic filtering", "aniso", "Sharper textures at oblique angles (16×). Almost no performance cost.",
                     "OFF", "16×"),
+                Toggle("Upscaled textures", "texture_pack",
+                    "Replaces the game's textures with the ones in the 'textures' folder next to the game (an upscaled " +
+                    "texture pack: DDS files named by the texture's fingerprint). Textures the pack does not have stay as they are."),
+                Toggle("Dump textures", "texture_dump",
+                    "For making a texture pack: every texture the game shows is saved to the 'texture_dump' folder next to " +
+                    "the game, named by its fingerprint. Ones the pack already replaces are skipped. Uses disk space; turn it off to play."),
                 new Row
                 {
                     Kind = RowKind.Choice, Label = "Anti-aliasing", Key = "aa",
