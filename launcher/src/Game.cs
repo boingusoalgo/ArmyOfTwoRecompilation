@@ -219,6 +219,92 @@ namespace AO2Launcher
             return sb.ToString();
         }
 
+        // The picture's size in screen pixels: the window, or the monitor in fullscreen.
+        static void OutputSize(Settings s, out int w, out int h)
+        {
+            Screen sc = Display.ScreenFor(s.Int("monitor"));
+            w = sc.Bounds.Width;
+            h = sc.Bounds.Height;
+            int ww, wh;
+            if (!s.Bool("fullscreen") && ParseSize(s["window_size"], out ww, out wh))
+            {
+                w = ww;
+                h = wh;
+            }
+        }
+
+        // The size the game renders at in guest pixels for an aspect ratio
+        // (aspect_ratio.cpp FitSize: within 1280x720, multiples of 16).
+        static void GuestSize(double aspect, out int gw, out int gh)
+        {
+            Func<double, int> round16 = x => (int)Math.Round(x / 16.0, MidpointRounding.AwayFromZero) * 16;
+            aspect = Math.Max(1.0, Math.Min(4.0, aspect));
+            if (aspect < 16.0 / 9.0)
+            {
+                gw = round16(720 * aspect);
+                gh = 720;
+            }
+            else
+            {
+                gw = 1280;
+                gh = round16(1280 / aspect);
+            }
+            long best = 0;
+            for (int h = 720; h >= 256; h -= 16)
+            {
+                int w = round16(h * aspect);
+                if (w < 16 || w > 1280 || Math.Abs(w / (double)h / aspect - 1.0) > 0.005)
+                {
+                    continue;
+                }
+                if ((long)w * h > best)
+                {
+                    best = (long)w * h;
+                    gw = w;
+                    gh = h;
+                }
+            }
+        }
+
+        // "16:9", "16/9", "16x9" or "1.78"; 0 if not understood.
+        static double ParseAspect(string v)
+        {
+            v = (v ?? "").Trim().ToLowerInvariant();
+            var parts = v.Split(':', '/', 'x');
+            double a, b;
+            if (parts.Length == 1)
+            {
+                return double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out a) && a > 0 ? a : 0;
+            }
+            return parts.Length == 2 &&
+                   double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out a) &&
+                   double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out b) && a > 0 && b > 0
+                ? a / b : 0;
+        }
+
+        // Render resolution: a multiple of the game's 720p in steps of 0.25, or
+        // "native": the smallest step that covers the window (the monitor in
+        // fullscreen), so a 3440x1440 monitor at 43:18 renders 1264x528 x 2.75.
+        public static double RenderScale(Settings s)
+        {
+            if (s["render_scale"] != "native")
+            {
+                return Math.Max(1.0, Math.Min(4.0, s.Double("render_scale")));
+            }
+            int w, h;
+            OutputSize(s, out w, out h);
+            double aspect = ParseAspect(s["aspect_ratio"]);
+            if (aspect <= 0 && h > 0)
+            {
+                aspect = w / (double)h;
+            }
+            int gw, gh;
+            GuestSize(aspect > 0 ? aspect : 16.0 / 9.0, out gw, out gh);
+            // The picture fitted into the output (letterboxed when the shapes differ).
+            double fit = Math.Min(w / (double)gw, h / (double)gh);
+            return Math.Max(1.0, Math.Min(4.0, Math.Ceiling(fit * 4.0 - 1e-6) / 4.0));
+        }
+
         public static List<string> BuildArgs(Settings s, string hostIp)
         {
             var a = new List<string>();
@@ -245,7 +331,7 @@ namespace AO2Launcher
             {
                 a.Add("--ao2_native_gpu_adapter=" + gpu);
             }
-            a.Add("--ao2_native_gpu_resolution_scale=" + Num(Math.Max(1.0, Math.Min(4.0, s.Double("render_scale")))));
+            a.Add("--ao2_native_gpu_resolution_scale=" + Num(RenderScale(s)));
             a.Add("--ao2_fps_unlock");
             a.Add("--ao2_fps_target=" + s.Int("fps"));
             a.Add("--ao2_fps_overlay=" + Math.Max(0, Math.Min(2, s.Int("fps_overlay"))));

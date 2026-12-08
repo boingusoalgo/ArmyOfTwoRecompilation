@@ -272,6 +272,7 @@ namespace AO2Launcher
             a("NO", "НЕТ", "NON", "NEIN", "NO", "NO");
             a("YES", "ДА", "OUI", "JA", "SÍ", "SÌ");
             a("AUTO", "АВТО", "AUTO", "AUTO", "AUTO", "AUTO");
+            a("NATIVE", "РОДНОЕ", "NATIF", "NATIV", "NATIVA", "NATIVA");
             a("auto", "авто", "auto", "auto", "auto", "auto");
             a(" ms", " мс", " ms", " ms", " ms", " ms");
             a(" GB", " ГБ", " Go", " GB", " GB", " GB");
@@ -332,36 +333,42 @@ namespace AO2Launcher
               "Auf welchem Monitor das Spiel startet.", "En qué monitor se abre el juego.", "Su quale monitor si apre il gioco.");
             a("Aspect ratio", "Соотношение сторон", "Format d'image", "Seitenverhältnis", "Relación de aspecto", "Proporzioni");
             a("Shape of the picture. Auto follows the window (the monitor in fullscreen), " +
-              "with no black bars. 16:9 is what the console had.",
+              "with no black bars. 16:9 is what the console had; 43:18 is a 3440×1440 ultrawide.",
               "Форма картинки. Авто — по окну (в полноэкранном режиме — по монитору), без чёрных полос. " +
-              "16:9 — как на консоли.",
+              "16:9 — как на консоли; 43:18 — ультраширокий 3440×1440.",
               "Forme de l'image. Auto suit la fenêtre (le moniteur en plein écran), sans bandes noires. " +
-              "16:9 est le format de la console.",
+              "16:9 est le format de la console ; 43:18 est un ultra-large 3440×1440.",
               "Form des Bildes. Auto folgt dem Fenster (im Vollbild dem Monitor), ohne schwarze Balken. " +
-              "16:9 hatte die Konsole.",
+              "16:9 hatte die Konsole; 43:18 ist ein 3440×1440-Ultrawide.",
               "Forma de la imagen. Auto sigue la ventana (el monitor en pantalla completa), sin franjas negras. " +
-              "16:9 es lo que tenía la consola.",
+              "16:9 es lo que tenía la consola; 43:18 es un ultrapanorámico de 3440×1440.",
               "Forma dell'immagine. Auto segue la finestra (il monitor a schermo intero), senza bande nere. " +
-              "16:9 è quello della console.");
+              "16:9 è quello della console; 43:18 è un ultrawide 3440×1440.");
             a("Render resolution", "Разрешение рендера", "Résolution de rendu", "Renderauflösung", "Resolución de renderizado",
               "Risoluzione di rendering");
             a("Internal resolution the game is rendered at (the console original is 720p). " +
               "1.5× is exactly Full HD, pixel for pixel on a 1920×1080 monitor; 2× is sharper and smoother but heavier. " +
-              "Use 1× on a weak graphics card; 3× and 4× are for powerful ones.",
+              "Use 1× on a weak graphics card; 3× and 4× are for powerful ones. " +
+              "Native matches the window (the monitor in fullscreen) at any size and shape, e.g. 3440×1440.",
               "Внутреннее разрешение, в котором рисуется игра (на консоли — 720p). 1.5× — ровно Full HD, пиксель в " +
-              "пиксель на мониторе 1920×1080; 2× чётче и глаже, но тяжелее. 1× — для слабой видеокарты, 3× и 4× — для мощных.",
+              "пиксель на мониторе 1920×1080; 2× чётче и глаже, но тяжелее. 1× — для слабой видеокарты, 3× и 4× — для мощных. " +
+              "Родное — под окно (в полноэкранном режиме — под монитор) любого размера и формы, например 3440×1440.",
               "Résolution interne du rendu (720p sur la console). 1.5× correspond exactement au Full HD, pixel pour " +
               "pixel sur un écran 1920×1080 ; 2× est plus net et plus lisse mais plus lourd. 1× pour une carte " +
-              "graphique modeste ; 3× et 4× pour les cartes puissantes.",
+              "graphique modeste ; 3× et 4× pour les cartes puissantes. Natif suit la fenêtre (le moniteur en plein " +
+              "écran), quelles que soient sa taille et sa forme, par exemple 3440×1440.",
               "Interne Auflösung, in der das Spiel gerendert wird (auf der Konsole 720p). 1.5× ist genau Full HD, " +
               "pixelgenau auf einem 1920×1080-Monitor; 2× ist schärfer und glatter, aber aufwendiger. 1× für schwache " +
-              "Grafikkarten, 3× und 4× für starke.",
+              "Grafikkarten, 3× und 4× für starke. Nativ folgt dem Fenster (im Vollbild dem Monitor) in jeder Größe " +
+              "und Form, z. B. 3440×1440.",
               "Resolución interna a la que se renderiza el juego (en la consola, 720p). 1.5× es exactamente Full HD, " +
               "píxel a píxel en un monitor de 1920×1080; 2× es más nítido y suave, pero más exigente. 1× para una " +
-              "tarjeta gráfica modesta; 3× y 4× para las potentes.",
+              "tarjeta gráfica modesta; 3× y 4× para las potentes. Nativa sigue la ventana (el monitor en pantalla " +
+              "completa) de cualquier tamaño y forma, por ejemplo 3440×1440.",
               "Risoluzione interna a cui il gioco viene renderizzato (sulla console 720p). 1.5× è esattamente Full HD, " +
               "pixel per pixel su un monitor 1920×1080; 2× è più nitido e fluido ma più pesante. 1× per una scheda " +
-              "video debole; 3× e 4× per quelle potenti.");
+              "video debole; 3× e 4× per quelle potenti. Nativa segue la finestra (il monitor a schermo intero) " +
+              "di qualsiasi dimensione e forma, ad esempio 3440×1440.");
             a("FPS limit", "Ограничение FPS", "Limite de FPS", "FPS-Limit", "Límite de FPS", "Limite FPS");
             a("Maximum frame rate; the speed of the game itself does not depend on it. " +
               "60 is the most tested option; above ~150 FPS the processor is usually the limit.",

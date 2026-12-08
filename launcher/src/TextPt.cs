@@ -111,6 +111,7 @@ namespace AO2Launcher
             p("NO", "NÃO");
             p("YES", "SIM");
             p("AUTO", "AUTO");
+            p("NATIVE", "NATIVA");
             p("auto", "auto");
             p(" ms", " ms");
             p(" GB", " GB");
@@ -140,16 +141,18 @@ namespace AO2Launcher
             p("The monitor the game opens on.", "Em qual monitor o jogo abre.");
             p("Aspect ratio", "Proporção da tela");
             p("Shape of the picture. Auto follows the window (the monitor in fullscreen), " +
-              "with no black bars. 16:9 is what the console had.",
+              "with no black bars. 16:9 is what the console had; 43:18 is a 3440×1440 ultrawide.",
               "Formato da imagem. Auto segue a janela (o monitor, em tela cheia), " +
-              "sem barras pretas. 16:9 é o que o console tinha.");
+              "sem barras pretas. 16:9 é o que o console tinha; 43:18 é um ultrawide 3440×1440.");
             p("Render resolution", "Resolução de renderização");
             p("Internal resolution the game is rendered at (the console original is 720p). " +
               "1.5× is exactly Full HD, pixel for pixel on a 1920×1080 monitor; 2× is sharper and smoother but heavier. " +
-              "Use 1× on a weak graphics card; 3× and 4× are for powerful ones.",
+              "Use 1× on a weak graphics card; 3× and 4× are for powerful ones. " +
+              "Native matches the window (the monitor in fullscreen) at any size and shape, e.g. 3440×1440.",
               "Resolução interna em que o jogo é renderizado (no console original é 720p). " +
               "1.5× é exatamente Full HD, pixel a pixel num monitor 1920×1080; 2× é mais nítido e suave, mas mais pesado. " +
-              "Use 1× numa placa de vídeo fraca; 3× e 4× são para as potentes.");
+              "Use 1× numa placa de vídeo fraca; 3× e 4× são para as potentes. " +
+              "Nativa segue a janela (o monitor, em tela cheia) de qualquer tamanho e formato, por exemplo 3440×1440.");
             p("FPS limit", "Limite de FPS");
             p("Maximum frame rate; the speed of the game itself does not depend on it. " +
               "60 is the most tested option; above ~150 FPS the processor is usually the limit.",

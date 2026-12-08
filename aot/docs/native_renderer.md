@@ -137,12 +137,13 @@ the game renders at that aspect instead of a letterboxed 16:9 (src/aspect_ratio.
 sub_82AA30F8) already supports other back buffers (GScreenHeight = 720, GScreenWidth = 720 x display aspect clamped
 to 900..1280, the 4:3 SD path); the size is replaced in the present parameters and GScreenWidth / GScreenHeight
 (0x8318775C / 0x83187760) right before Direct3D_CreateDevice (sub_82B0FA20). Narrower than 16:9 keeps 720 lines,
-wider keeps 1280 columns, so the predicated tiling still needs the same tile counts; the constant 1280x720 tiling
+wider keeps up to 1280 columns (FitSize: the largest multiple-of-16 size within 1280x720 that is within 0.5% of the
+aspect, e.g. 43:18 = 1264x528, 21:9 = 1264x544), so the predicated tiling still needs the same tile counts; the constant 1280x720 tiling
 rectangles (0x82103118, 3 per mode, counts at 0x83187714) are rebuilt. FViewport's aspect getter (sub_82A9F540)
 returns W / H instead of the stored 16/9. Hor+ (always on): FPerspectiveMatrix
 (sub_823E01D0, all perspective projections) keeps the horizontal angle; for projections at the screen's aspect
 wider than 16:9 the half angle becomes atan(tan(half) x aspect / (16/9)), the 16:9 vertical view. Tested: 16:10
-(1152x720) and 21:9 (1280x544) menus, loading screen (letterboxed 16:9 art, by the game), gameplay and HUD.
+(1152x720) and 21:9 (1280x544, before FitSize) menus, loading screen (letterboxed 16:9 art, by the game), gameplay and HUD.
 Untested: movies (sub_8257BE38 computes their quad from 1280x720).
 
 ## Field of view (2026-10-30)

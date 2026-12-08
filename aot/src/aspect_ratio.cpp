@@ -13,9 +13,9 @@
 // present parameters' BackBufferWidth / BackBufferHeight and GScreenWidth /
 // GScreenHeight, which the rest of the init and the engine read afterwards.
 // Narrower than 16:9 keeps 720 lines (16:10 = 1152x720, 4:3 = 960x720),
-// wider keeps 1280 columns (21:9 = 1280x544): the picture never has more
-// pixels than 1280x720, so it still fits the EDRAM in the same number of
-// predicated tiles.
+// wider keeps up to 1280 columns (21:9 = 1264x544, 43:18 = 1264x528; see
+// FitSize): the picture never has more pixels than 1280x720, so it still fits
+// the EDRAM in the same number of predicated tiles.
 //
 // Two places assume 1280x720 regardless:
 // - The predicated tiling rectangles: a constant table of three D3DRECTs per
@@ -151,6 +151,40 @@ namespace
     return uint32_t(std::lround(x / 16.0)) * 16u;
   }
 
+  // The largest size within 1280x720, both sides multiples of 16, whose shape
+  // is within 0.5% of `aspect` (43:18 = 1264x528, 21:9 = 1264x544, 32:9 =
+  // 1248x352); else full width or full height, rounded, as before. Rounding
+  // only the height of 1280 columns could be ~1.5% off (43:18 at 1280x528),
+  // which the presenter then letterboxed with thin bars on an ultrawide monitor.
+  void FitSize(double aspect, uint32_t &width, uint32_t &height)
+  {
+    if (aspect < 16.0 / 9.0)
+    {
+      width = Round16(kOriginalHeight * aspect);
+      height = kOriginalHeight;
+    }
+    else
+    {
+      width = kOriginalWidth;
+      height = Round16(kOriginalWidth / aspect);
+    }
+    uint64_t best = 0;
+    for (uint32_t h = kOriginalHeight; h >= 256; h -= 16)
+    {
+      uint32_t w = Round16(h * aspect);
+      if (w < 16 || w > kOriginalWidth || std::abs(double(w) / double(h) / aspect - 1.0) > 0.005)
+      {
+        continue;
+      }
+      if (uint64_t(w) * h > best)
+      {
+        best = uint64_t(w) * h;
+        width = w;
+        height = h;
+      }
+    }
+  }
+
   // Rebuilds the tiling rectangles for width x height; false (nothing written)
   // if the table is not the 1280x720 one this was written for.
   bool PatchTileRects(uint8_t *base, uint32_t width, uint32_t height)
@@ -197,14 +231,7 @@ namespace
     }
     aspect = std::clamp(aspect, 1.0, 4.0);
     uint32_t width = kOriginalWidth, height = kOriginalHeight;
-    if (aspect < 16.0 / 9.0)
-    {
-      width = Round16(kOriginalHeight * aspect);
-    }
-    else
-    {
-      height = Round16(kOriginalWidth / aspect);
-    }
+    FitSize(aspect, width, height);
     if (width == kOriginalWidth && height == kOriginalHeight)
     {
       return;

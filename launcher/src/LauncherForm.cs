@@ -1529,15 +1529,28 @@ namespace AO2Launcher
         void BuildRows()
         {
             // Graphics
-            var sizes = new List<string> { "1280x720", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160" };
+            // Common 16:9, 16:10 and ultrawide sizes, plus every monitor's own resolution
+            // (whatever it is), smallest first.
+            var sizes = new List<string> { "1280x720", "1366x768", "1600x900", "1920x1080", "1920x1200", "2560x1080",
+                                           "2560x1440", "2560x1600", "3440x1440", "3840x1600", "3840x2160", "5120x1440" };
+            foreach (Screen sc in Screen.AllScreens)
+            {
+                sizes.Add(sc.Bounds.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                          sc.Bounds.Height.ToString(CultureInfo.InvariantCulture));
+            }
             int maxW = Screen.AllScreens.Max(sc => sc.Bounds.Width);
             int maxH = Screen.AllScreens.Max(sc => sc.Bounds.Height);
-            sizes = sizes.Where(sz =>
+            sizes = sizes.Distinct().Where(sz =>
             {
                 int w, h;
                 Game.ParseSize(sz, out w, out h);
                 return w <= maxW && h <= maxH;
-            }).ToList();
+            }).OrderBy(sz =>
+            {
+                int w, h;
+                Game.ParseSize(sz, out w, out h);
+                return (long)w * h;
+            }).ThenBy(sz => sz, StringComparer.Ordinal).ToList();
             if (sizes.Count == 0)
             {
                 sizes.Add("1280x720");
@@ -1625,20 +1638,21 @@ namespace AO2Launcher
                 new Row
                 {
                     Kind = RowKind.Choice, Label = "Aspect ratio", Key = "aspect_ratio",
-                    Values = new[] { "auto", "5:4", "4:3", "3:2", "16:10", "16:9", "2:1", "21:9", "32:9" },
-                    Names = new[] { "AUTO", "5:4", "4:3", "3:2", "16:10", "16:9", "2:1", "21:9", "32:9" },
+                    Values = new[] { "auto", "5:4", "4:3", "3:2", "16:10", "16:9", "2:1", "21:9", "43:18", "32:9" },
+                    Names = new[] { "AUTO", "5:4", "4:3", "3:2", "16:10", "16:9", "2:1", "21:9", "43:18", "32:9" },
                     Desc = "Shape of the picture. Auto follows the window (the monitor in fullscreen), " +
-                           "with no black bars. 16:9 is what the console had."
+                           "with no black bars. 16:9 is what the console had; 43:18 is a 3440×1440 ultrawide."
                 },
                 new Row
                 {
                     Kind = RowKind.Choice, Label = "Render resolution", Key = "render_scale",
-                    Values = new[] { "1", "1.25", "1.5", "2", "2.5", "3", "4" },
-                    Names = new[] { "1280×720  (1×)", "1600×900  (1.25×)", "1920×1080  (1.5×)", "2560×1440  (2×)",
+                    Values = new[] { "native", "1", "1.25", "1.5", "2", "2.5", "3", "4" },
+                    Names = new[] { "NATIVE", "1280×720  (1×)", "1600×900  (1.25×)", "1920×1080  (1.5×)", "2560×1440  (2×)",
                                     "3200×1800  (2.5×)", "3840×2160  (3×)", "5120×2880  (4×)" },
                     Desc = "Internal resolution the game is rendered at (the console original is 720p). " +
                            "1.5× is exactly Full HD, pixel for pixel on a 1920×1080 monitor; 2× is sharper and smoother but heavier. " +
-                           "Use 1× on a weak graphics card; 3× and 4× are for powerful ones."
+                           "Use 1× on a weak graphics card; 3× and 4× are for powerful ones. " +
+                           "Native matches the window (the monitor in fullscreen) at any size and shape, e.g. 3440×1440."
                 },
                 new Row
                 {
