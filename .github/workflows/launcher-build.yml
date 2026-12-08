@@ -1,0 +1,26 @@
+# Builds the launcher on every branch push (CI only runs for main and pull requests), so a branch's launcher can be
+# downloaded from the run's artifacts. The game itself needs the user's disc and is not built here.
+name: Launcher build
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the launcher
+        shell: cmd
+        run: launcher\build.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-${{ github.ref_name }}
+          path: launcher/bin/ArmyOfTwoLauncher.exe
+          retention-days: 30
