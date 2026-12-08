@@ -9,13 +9,35 @@ files (for example AI-upscaled ones) in their place. Code:
 
 | Launcher (Graphics)  | Cvar                   | Folder (default)                          |
 |----------------------|------------------------|-------------------------------------------|
-| Upscaled textures    | `ao2_texture_pack`     | `ao2_texture_pack_dir`: `textures\` next to the game's executable |
+| Texture pack         | `ao2_texture_pack`     | `ao2_texture_pack_dir`: `textures\` next to the game's executable |
+| Preload texture pack | `ao2_texture_pack_preload` (on), `ao2_texture_pack_cache_mb` (0 = half the free memory) | |
 | Dump textures        | `ao2_texture_dump`     | `ao2_texture_dump_dir`: `texture_dump\` next to the game's executable |
 
-Both are read while the game runs; the pack folder is scanned once, the first
-time a texture is looked up (restart the game after adding files). Results go
-to `logs/gpu/native_gpu.log` (`texture pack:` / `texture dump:` lines, and one
-line per replaced texture).
+The launcher lists every folder in `texture_packs\` next to the game that
+holds DDS files (and `textures\` itself, as "'textures' folder"), and passes
+the chosen one as `--ao2_texture_pack_dir=texture_packs\<name>`. **Texture
+packs folder: OPEN** creates and opens `texture_packs\`; the list is read
+again whenever the launcher comes back to the front.
+
+The pack folder is indexed when the renderer starts, on a thread of its own
+(restart the game after adding files). Results go to `logs/gpu/native_gpu.log`
+(`texture pack:` / `texture dump:` lines, and one line per replaced texture
+with the time it took).
+
+## Loading without stutter
+
+The render thread never reads a pack file. Worker threads (2 to 4) index the
+folder, then read and parse every file into memory in path order while the
+game boots (preload), up to `ao2_texture_pack_cache_mb`. A texture the game
+shows before its file is in memory is read next, ahead of the preload; until
+then (usually a frame or two) the game's own texture is shown. Files past
+the memory budget are read when first shown and not kept. The log says
+`texture pack: preloaded N of M files (X MB) in S s` when the preload is done,
+and `read on demand in N ms` for each file the renderer had to ask for.
+
+Creating the GPU texture from a file in memory takes a copy into the upload
+buffer; at most 64 MB or 4 ms of pack textures are created per frame, the
+rest the next frames. `hitch:` lines in the log count that time as `pack`.
 
 ## Making a pack
 
@@ -52,8 +74,8 @@ texture, the renderer goes back to the guest's data and looks it up again.
 
 ## Limits
 
-- Files are read on the render thread when a texture first appears: a large
-  pack can cause short stutters while new areas load.
+- Preloading keeps the pack's files in system memory: a pack of 6 GB of DDS
+  files takes 6 GB of RAM (with less free memory, the rest is read on use).
 - A replacement is not counted against the game's own texture memory: 4x
   packs need much more video memory than the console had (BC7 at 2048x2048 is
   about 5.3 MB with mips).

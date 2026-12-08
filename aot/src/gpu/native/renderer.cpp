@@ -295,6 +295,10 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       // guest's, in `pack_host`'s format (`host` points at it).
       bool pack = false;
       std::unique_ptr<HostTextureFormat> pack_host;
+      // The guest's texture is shown while the pack's file for this
+      // fingerprint is still being read (or waits for this frame's budget).
+      uint64_t pack_pending = 0;
+      std::shared_ptr<const texture_pack::DdsImage> pack_image;
       // Reloaded in close succession (a video, a texture drawn into by the
       // CPU): neither dumped nor replaced.
       bool dynamic = false;
@@ -684,6 +688,9 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       uint64_t time_pso_ns = 0, time_hash_ns = 0, time_upload_ns = 0;
       // This frame's stalls of the GPU thread (logged as a hitch when long).
       uint64_t frame_pso_ns = 0, frame_shader_ns = 0, frame_upload_ns = 0;
+      // Texture pack pictures created this frame: time and upload bytes.
+      uint64_t frame_pack_ns = 0, frame_pack_bytes = 0;
+      uint32_t frame_pack_textures = 0;
       uint32_t frame_pso_new = 0, frame_shader_slow = 0, frame_pso_queued = 0;
       std::chrono::steady_clock::time_point last_present;
       uint64_t phase_ns[10] = {};
@@ -2009,6 +2016,8 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
     bool Init()
     {
       g.initialized = true;
+      // The texture pack's files are indexed and preloaded meanwhile.
+      texture_pack::Start();
       // In steps of a quarter (see ScaleEdge); not a number -> 1.
       double scale = REXCVAR_GET(ao2_native_gpu_resolution_scale);
       g.scale4 = uint32_t(std::lround(std::clamp(scale >= 1.0 ? scale : 1.0, 1.0, 4.0) * 4.0));
@@ -4572,13 +4581,8 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
     // The texture pack's picture for the texture (texture_pack.h), if it has
     // one: created in the file's format and size, with the file's mips. On
     // failure `t` is left as it was.
-    bool CreatePackTexture(CachedTexture &t, uint64_t fingerprint)
+    bool CreatePackTexture(CachedTexture &t, uint64_t fingerprint, const texture_pack::DdsImage &img)
     {
-      texture_pack::DdsImage img;
-      if (!texture_pack::Load(fingerprint, img))
-      {
-        return false;
-      }
       auto host = std::make_unique<HostTextureFormat>(
           texture_pack::ReplacementFormat(img.format, GetHostTextureFormat(t.desc.format)));
       uint32_t block = host->host_block;
@@ -4661,6 +4665,8 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       }
       Transition(resource.Get(), state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
       g.texture_upload_bytes += total;
+      g.frame_pack_bytes += total;
+      ++g.frame_pack_textures;
 
       DeferRelease(std::move(t.resource));
       if (t.guest)
@@ -4676,8 +4682,54 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       t.array_size = 1;
       t.depth = 1;
       t.pack = true;
+      t.pack_pending = 0;
+      t.pack_image.reset();
       t.replaced = t.prompt = false;
       t.loaded = true;
+      return true;
+    }
+
+    // Pack pictures created in one frame: past this, the rest wait for the
+    // next frames (the guest's texture stays meanwhile), so a burst of new
+    // textures does not stall one frame.
+    static constexpr uint64_t kPackBytesPerFrame = 64ull << 20;
+    static constexpr uint64_t kPackNsPerFrame = 4000000;
+
+    // The pack's picture for `fingerprint` in place of `t` if its file is
+    // ready and this frame has room; otherwise `t` keeps waiting for it.
+    // True if `t` is now the pack's.
+    bool TryPackTexture(CachedTexture &t, uint64_t fingerprint)
+    {
+      bool pending = false;
+      if (!t.pack_image)
+      {
+        t.pack_image = texture_pack::Get(fingerprint, pending);
+      }
+      if (!t.pack_image)
+      {
+        t.pack_pending = pending ? fingerprint : 0;
+        return false;
+      }
+      t.pack_pending = fingerprint;
+      if (g.frame_pack_textures &&
+          (g.frame_pack_bytes >= kPackBytesPerFrame || g.frame_pack_ns >= kPackNsPerFrame))
+      {
+        return false;
+      }
+      auto start = std::chrono::steady_clock::now();
+      std::shared_ptr<const texture_pack::DdsImage> img = std::move(t.pack_image);
+      bool ok = CreatePackTexture(t, fingerprint, *img);
+      uint64_t ns = Elapsed(start);
+      g.frame_pack_ns += ns;
+      g.time_upload_ns += ns;
+      if (!ok)
+      {
+        t.pack_pending = 0;
+        return false;
+      }
+      NativeLog("texture %08X (%ux%u) replaced by the pack's %s (%ux%u) in %.2f ms\n", t.desc.base_address,
+                t.desc.width, t.desc.height, texture_pack::FingerprintName(fingerprint).c_str(),
+                unsigned(t.resource->GetDesc().Width), t.resource->GetDesc().Height, ns / 1e6);
       return true;
     }
 
@@ -4688,6 +4740,8 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       DeferRelease(std::move(t.resource));
       t.pack = false;
       t.loaded = false;
+      t.pack_pending = 0;
+      t.pack_image.reset();
       t.host = &GetHostTextureFormat(t.desc.format);
       t.pack_host.reset();
       t.validated_frame = UINT64_MAX;
@@ -5052,12 +5106,12 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
           {
             fingerprint = texture_pack::Fingerprint(desc);
           }
-          if (fingerprint && texture_pack::PackEnabled() && CreatePackTexture(t, fingerprint))
+          // New data: a picture read for the old data is not this one's.
+          t.pack_pending = 0;
+          t.pack_image.reset();
+          if (fingerprint && texture_pack::PackEnabled() && TryPackTexture(t, fingerprint))
           {
             t.checked_epoch = t.epoch;
-            NativeLog("texture %08X (%ux%u) replaced by the pack's %s (%ux%u)\n", desc.base_address, desc.width,
-                      desc.height, texture_pack::FingerprintName(fingerprint).c_str(),
-                      unsigned(t.resource->GetDesc().Width), t.resource->GetDesc().Height);
             return &t;
           }
           auto upload_start = std::chrono::steady_clock::now();
@@ -5074,6 +5128,12 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
           {
             texture_pack::Dump(fingerprint, desc);
           }
+        }
+        else if (t.pack_pending && t.loaded)
+        {
+          // The guest's data is unchanged and the pack's file was still being
+          // read: the pack's picture as soon as it is ready.
+          TryPackTexture(t, t.pack_pending);
         }
       }
       return t.loaded ? &t : nullptr;
@@ -10020,14 +10080,19 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       double interval = g.last_present.time_since_epoch().count()
                             ? std::chrono::duration<double, std::milli>(present_start - g.last_present).count()
                             : 0.0;
+      stall += g.frame_pack_ns;
       if (stall > 8000000 || interval > 50.0)
       {
-        NativeLog("hitch: frame %llu interval %.1f ms | shaders %.1f ms (%u slow) pso %.1f ms (%u new, %u queued) uploads %.1f ms\n",
+        NativeLog("hitch: frame %llu interval %.1f ms | shaders %.1f ms (%u slow) pso %.1f ms (%u new, %u queued) uploads %.1f ms"
+                  " pack %.1f ms (%u, %.0f MB)\n",
                   (unsigned long long)g.frame_number, interval, g.frame_shader_ns / 1e6, g.frame_shader_slow,
-                  g.frame_pso_ns / 1e6, g.frame_pso_new, g.frame_pso_queued, g.frame_upload_ns / 1e6);
+                  g.frame_pso_ns / 1e6, g.frame_pso_new, g.frame_pso_queued, g.frame_upload_ns / 1e6,
+                  g.frame_pack_ns / 1e6, g.frame_pack_textures, g.frame_pack_bytes / 1048576.0);
       }
       g.last_present = present_start;
       g.frame_pso_ns = g.frame_shader_ns = g.frame_upload_ns = 0;
+      g.frame_pack_ns = g.frame_pack_bytes = 0;
+      g.frame_pack_textures = 0;
       g.frame_pso_new = g.frame_shader_slow = g.frame_pso_queued = 0;
     }
     HRESULT removed = g.device->GetDeviceRemovedReason();
