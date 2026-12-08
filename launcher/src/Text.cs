@@ -451,6 +451,13 @@ namespace AO2Launcher
               "Was weit hinter dem Zielpunkt liegt, wird unscharf; der Fokus folgt dem Fadenkreuz.",
               "Lo que queda muy por detrás del punto al que apuntas se desenfoca; el enfoque sigue a la mira.",
               "Ciò che sta molto dietro il punto mirato va fuori fuoco; la messa a fuoco segue il mirino.");
+            a("HUD scale", "Размер интерфейса", "Taille du HUD", "HUD-Größe", "Tamaño del HUD", "Dimensione HUD");
+            a("Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner. Menus keep their size.",
+              "Размер интерфейса в игре. 100% — как в оригинале; при меньшем элементы остаются в своих углах. Меню не меняются.",
+              "Taille du HUD en jeu. 100% est celle du jeu ; plus petit garde chaque élément dans son coin. Les menus ne changent pas.",
+              "Größe des HUD im Spiel. 100% ist die des Spiels; kleiner hält jedes Element in seiner Ecke. Menüs bleiben gleich.",
+              "Tamaño del HUD en el juego. 100% es el del juego; más pequeño mantiene cada elemento en su esquina. Los menús no cambian.",
+              "Dimensione dell'HUD in gioco. 100% è quella del gioco; più piccola tiene ogni elemento nel suo angolo. I menu non cambiano.");
             a("Field of view", "Поле зрения", "Champ de vision", "Sichtfeld", "Campo de visión", "Campo visivo");
             a("Field of view on foot. The game's default is 70°.", "Поле зрения пешком. В оригинале 70°.",
               "La largeur de la vue à pied. Celle du jeu : 70°.", "Wie weit die Sicht zu Fuß ist. Im Spiel 70°.",

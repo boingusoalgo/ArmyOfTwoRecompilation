@@ -31,7 +31,7 @@
 // show its settings; rows a section has none for are hidden. Most changes
 // apply at once (fullscreen, frame rate cap, vertical sync, FPS counter,
 // anisotropy, anti-aliasing, ambient occlusion, motion blur, depth of field,
-// shadow resolution: the renderer reads their cvars every frame). The render resolution waits for the page's
+// shadow resolution, HUD scale: the renderer and the HUD read their cvars every frame). The render resolution waits for the page's
 // Accept, which publishes every widget's value (SaveSubscriberValue): the
 // native renderer then switches at the end of a frame
 // (RendererSetResolutionScale; the cvar stays as the game started, the
@@ -254,8 +254,17 @@ namespace
   }
 
   // An FString holding `text` at `string` (constructed there).
-  void MakeString(PPCContext &ctx, uint8_t *base, const Scratch &s, uint32_t string, const std::string &text)
+  void MakeString(PPCContext &ctx, uint8_t *base, const Scratch &s, uint32_t string, const std::string &plain)
   {
+    std::string text; // the text is the format: a % (the HUD scale's "75%") is doubled
+    for (char c : plain)
+    {
+      text += c;
+      if (c == '%')
+      {
+        text += '%';
+      }
+    }
     size_t n = std::min<size_t>(text.size(), 1000);
     std::memcpy(base + s.Text(), text.data(), n);
     base[s.Text() + n] = 0;
@@ -324,6 +333,11 @@ namespace
          {{"Off", "0"}, {"On", "1"}}},
         {"Shadow resolution", nullptr, When::kNow, "ao2_shadow_resolution", "n", "shadow_res",
          {{"Auto", "0"}, {"1024", "1024"}, {"2048", "2048"}, {"4096", "4096"}}},
+        {"HUD scale", nullptr, When::kNow, "ao2_ui_scale", "n", "ui_scale",
+         {{"50%", "0.5"}, {"55%", "0.55"}, {"60%", "0.6"}, {"65%", "0.65"}, {"70%", "0.7"}, {"75%", "0.75"},
+          {"80%", "0.8"}, {"85%", "0.85"}, {"90%", "0.9"}, {"95%", "0.95"}, {"100%", "1"}, {"105%", "1.05"},
+          {"110%", "1.1"}, {"115%", "1.15"}, {"120%", "1.2"}, {"125%", "1.25"}, {"130%", "1.3"}, {"135%", "1.35"},
+          {"140%", "1.4"}, {"145%", "1.45"}, {"150%", "1.5"}}},
     };
     return settings;
   }
@@ -338,7 +352,7 @@ namespace
   }
   constexpr int kGraphicsRows = 7;
   constexpr int kGraphicsSections[2][kGraphicsRows] = {
-      {0, 1, 2, 3, 4, 5, -1},
+      {0, 1, 2, 3, 4, 5, 12},
       {6, 7, 8, 9, 10, 11, -1},
   };
 

@@ -32,6 +32,7 @@ namespace AO2Launcher
             { "fov", "" },
             { "fov_aim", "" },
             { "camera_shake", "" },
+            { "ui_scale", "" },
             { "vsync", "0" },
             { "language", "auto" },
             { "seen_version", "" }, // the version whose release notes were shown

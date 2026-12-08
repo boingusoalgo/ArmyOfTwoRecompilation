@@ -183,6 +183,9 @@ namespace AO2Launcher
             p("Depth of field", "Profundidade de campo");
             p("Objects far behind the point you aim at go out of focus; the focus follows the crosshair.",
               "O que está muito atrás do ponto que você mira sai de foco; o foco acompanha a mira.");
+            p("HUD scale", "Tamanho do HUD");
+            p("Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner. Menus keep their size.",
+              "Tamanho do HUD no jogo. 100% é o do jogo; menor mantém cada item no seu canto. Os menus não mudam.");
             p("Field of view", "Campo de visão");
             p("Field of view on foot. The game's default is 70°.", "A largura da visão a pé. A do jogo é 70°.");
             p("Aiming zoom", "Zoom ao mirar");

@@ -1691,6 +1691,13 @@ namespace AO2Launcher
                 },
                 new Row
                 {
+                    Kind = RowKind.Slider, Label = "HUD scale", Key = "ui_scale", Min = 0.5, Max = 1.5, Step = 0.05,
+                    Format = v => (v * 100).ToString("0", CultureInfo.InvariantCulture) + "%",
+                    Desc = "Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner. " +
+                           "Menus keep their size."
+                },
+                new Row
+                {
                     Kind = RowKind.Slider, Label = "Field of view", Key = "fov", Min = 40, Max = 130, Step = 1,
                     Format = v => v.ToString("0", CultureInfo.InvariantCulture) + "°",
                     Desc = "Field of view on foot. The game's default is 70°."
