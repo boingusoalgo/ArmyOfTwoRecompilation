@@ -35,8 +35,22 @@
 // crosshair, whatever the drawn FOV. At the centre (the aim) nothing moves.
 //
 // interp_camera.cpp copies the resulting screen projection to the GPS overlay.
+//
+// ao2_crosshair_center: the hip crosshair at the screen centre. Its place
+// comes from the player controller (AO2PlayerController: Suppression_
+// CrosshairPosition, Suppression_ScopeWeapon_CrosshairPosition, 0.5 0.37);
+// the character's states copy it (AO2Character.Root.DoSetAttributes into
+// Attributes.GameplayCameraAttributes.SuppressionCrosshairPosition, the
+// Suppression state into Attributes.TargetCrosshairPosition), the camera
+// frames the shot with it (ViewSpaceAimingPosition) and PlayerTick moves
+// ReticuleViewportLocation towards it, which is where the crosshair is drawn
+// and the shot goes (CalcCameraSpaceAimingRotation), as with the aim's
+// 0.5 0.5. So those values are set to the centre, the copies already made
+// too; off, they get the game's values back. The controllers are simulated
+// on both machines in online co-op: there it stays the game's.
 #include "fov.h"
 
+#include "coop.h"
 #include "log_files.h"
 #include "ue3_reflect.h"
 
@@ -62,6 +76,9 @@ REXCVAR_DEFINE_DOUBLE(ao2_fov_scope, 25.0, "Gameplay",
 REXCVAR_DEFINE_BOOL(ao2_fov_crosshair_fix, true, "Gameplay",
                     "With a field of view other than the game's: shift the picture so that the hip-fire crosshair "
                     "stays over where the shots go");
+REXCVAR_DEFINE_BOOL(ao2_crosshair_center, false, "Gameplay",
+                    "Put the hip-fire crosshair at the screen centre (the game's is a little above it); the shots "
+                    "follow it. Not in online co-op");
 REXCVAR_DEFINE_INT32(ao2_fov_debug, 0, "Debug", "Log this many views (crosshair, lens shift) to logs/sim/fov.log");
 
 namespace ao2::fov
@@ -84,6 +101,112 @@ namespace ao2::fov
       uint32_t v;
       std::memcpy(&v, base + addr, 4);
       return std::bit_cast<float>(std::byteswap(v));
+    }
+
+    void StoreF32(uint8_t *base, uint32_t addr, float f)
+    {
+      uint32_t v = std::byteswap(std::bit_cast<uint32_t>(f));
+      std::memcpy(base + addr, &v, 4);
+    }
+
+    struct Point
+    {
+      float x = 0.0f, y = 0.0f;
+      bool operator==(const Point &) const = default;
+    };
+    constexpr Point kCentre{0.5f, 0.5f};
+
+    Point LoadPoint(const uint8_t *base, uint32_t addr)
+    {
+      return {LoadF32(base, addr), LoadF32(base, addr + 4)};
+    }
+    void StorePoint(uint8_t *base, uint32_t addr, Point p)
+    {
+      StoreF32(base, addr, p.x);
+      StoreF32(base, addr + 4, p.y);
+    }
+    uint32_t LoadU32(const uint8_t *base, uint32_t addr)
+    {
+      uint32_t v;
+      std::memcpy(&v, base + addr, 4);
+      return std::byteswap(v);
+    }
+
+    // The game's hip crosshair places of the controller centred, while it is.
+    struct Saved
+    {
+      uint32_t controller = 0;
+      Point hip, scope;
+    };
+    Saved g_saved; // game thread
+
+    // ao2_crosshair_center (see the top of the file), every view.
+    void CentreCrosshair(uint8_t *base, uint32_t controller)
+    {
+      bool want = REXCVAR_GET(ao2_crosshair_center) && !ao2::coop::InNetworkGame(base);
+      if (!want && !g_saved.controller)
+      {
+        return;
+      }
+      if (g_saved.controller && g_saved.controller != controller)
+      {
+        g_saved = {}; // another controller (a new level): its values are the game's
+        if (!want)
+        {
+          return;
+        }
+      }
+      int32_t hip = ao2::ue3::PropertyOffset(base, "AO2PlayerController", "Suppression_CrosshairPosition");
+      int32_t scope = ao2::ue3::PropertyOffset(base, "AO2PlayerController", "Suppression_ScopeWeapon_CrosshairPosition");
+      int32_t character = ao2::ue3::PropertyOffset(base, "AO2PlayerControllerNative", "Character");
+      int32_t attributes = ao2::ue3::PropertyOffset(base, "AO2CharacterNative", "Attributes");
+      int32_t target = ao2::ue3::PropertyOffset(base, "AO2CharacterAttributes", "TargetCrosshairPosition");
+      int32_t camera = ao2::ue3::PropertyOffset(base, "AO2CharacterAttributes", "GameplayCameraAttributes");
+      int32_t camera_hip = ao2::ue3::PropertyOffset(base, "SGameplayCameraAttributes", "SuppressionCrosshairPosition");
+      int32_t precise_word = -1;
+      uint32_t precise_mask = 0;
+      if (hip < 0 || scope < 0 || character < 0 || attributes < 0 || target < 0 || camera < 0 || camera_hip < 0 ||
+          !ao2::ue3::BoolProperty(base, "AO2CharacterAttributes", "bUsePreciseCrosshair", precise_word, precise_mask))
+      {
+        return;
+      }
+      static uint32_t controller_class = ao2::ue3::FindClass(base, "AO2PlayerController");
+      if (!controller_class || !ao2::ue3::IsA(base, controller, controller_class))
+      {
+        return;
+      }
+      if (want && !g_saved.controller)
+      {
+        g_saved = {controller, LoadPoint(base, controller + hip), LoadPoint(base, controller + scope)};
+        if (g_saved.hip == kCentre)
+        {
+          g_saved = {}; // nothing to move
+          return;
+        }
+      }
+      Point game = g_saved.hip;
+      Point from = want ? game : kCentre, to = want ? kCentre : game;
+      StorePoint(base, controller + hip, want ? kCentre : game);
+      StorePoint(base, controller + scope, want ? kCentre : g_saved.scope);
+      uint32_t pawn = LoadU32(base, controller + character);
+      uint32_t attr = pawn ? LoadU32(base, pawn + attributes) : 0;
+      if (attr)
+      {
+        if (LoadPoint(base, attr + camera + camera_hip) == from)
+        {
+          StorePoint(base, attr + camera + camera_hip, to);
+        }
+        // The crosshair's target, when it is the hip one (the aim's is the centre either way).
+        bool precise = LoadU32(base, attr + precise_word) & precise_mask;
+        if (!precise && LoadPoint(base, attr + target) == from)
+        {
+          StorePoint(base, attr + target, to);
+        }
+      }
+      if (!want)
+      {
+        g_saved = {}; // the game's again
+      }
     }
 
     void Debug(const char *fmt, double a, double b, double c, double d, double e, double f)
@@ -109,9 +232,10 @@ namespace ao2::fov
     }
   } // namespace
 
-  void NoteView(const uint8_t *base, uint32_t controller, float game, float drawn)
+  void NoteView(uint8_t *base, uint32_t controller, float game, float drawn)
   {
     t_shift = Shift{};
+    CentreCrosshair(base, controller);
     if (drawn == game || !(game > 1.0f && game < 170.0f))
     {
       return;

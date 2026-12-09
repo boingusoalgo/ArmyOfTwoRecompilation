@@ -191,6 +191,9 @@ namespace AO2Launcher
             p("Aiming zoom", "Zoom ao mirar");
             p("How much aiming zooms in: 1 is the game's default, 0 is no zoom. Does not affect the sniper scope.",
               "Quanto mirar estreita a visão: 1 como no jogo, 0 nada. Não a luneta.");
+            p("Centre crosshair", "Mira centralizada");
+            p("Puts the hip-fire crosshair at the centre of the screen (the game's is a little above it); the shots follow it. Not in online co-op.",
+              "Põe a mira do quadril no centro da tela (a do jogo fica um pouco acima); os tiros a seguem. Não no cooperativo online.");
             p("Camera shake", "Tremor da câmera");
             p("Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged.",
               "Quanto a visão treme: 1 como no jogo, 0 nada. As balas vão para onde iam.");

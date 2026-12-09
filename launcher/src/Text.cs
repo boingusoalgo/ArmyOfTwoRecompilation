@@ -469,6 +469,13 @@ namespace AO2Launcher
               "Wie stark Zielen die Sicht verengt: 1 wie im Spiel, 0 gar nicht. Nicht das Zielfernrohr.",
               "Cuánto estrecha la vista apuntar: 1 como en el juego, 0 nada. No la mira telescópica.",
               "Quanto mirare restringe la visuale: 1 come nel gioco, 0 per niente. Non il mirino.");
+            a("Centre crosshair", "Прицел в центре", "Réticule centré", "Fadenkreuz mittig", "Mira centrada", "Mirino centrato");
+            a("Puts the hip-fire crosshair at the centre of the screen (the game's is a little above it); the shots follow it. Not in online co-op.",
+              "Ставит прицел от бедра в центр экрана (в игре он чуть выше); выстрелы идут туда же. Не в сетевом кооперативе.",
+              "Place le réticule de tir à la hanche au centre de l'écran (celui du jeu est un peu au-dessus) ; les tirs le suivent. Pas en coop en ligne.",
+              "Setzt das Fadenkreuz aus der Hüfte in die Bildmitte (im Spiel etwas darüber); die Schüsse folgen ihm. Nicht im Online-Koop.",
+              "Pone la mira de cadera en el centro de la pantalla (la del juego está un poco más arriba); los disparos la siguen. No en cooperativo en línea.",
+              "Mette il mirino dal fianco al centro dello schermo (quello del gioco è un po' più in alto); i colpi lo seguono. Non nella cooperativa online.");
             a("Camera shake", "Тряска камеры", "Tremblement de la caméra", "Kamerawackeln", "Temblor de cámara", "Tremolio della telecamera");
             a("Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged.",
               "Сила тряски камеры: 1 как в игре, 0 без тряски. Разброс пуль не меняется.",

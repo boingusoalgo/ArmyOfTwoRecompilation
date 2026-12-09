@@ -275,6 +275,7 @@ namespace AO2Launcher
             {
                 a.Add("--ao2_ui_scale=" + Num(Math.Max(0.5, Math.Min(1.5, s.Double("ui_scale")))));
             }
+            a.Add(Flag("ao2_crosshair_center", s.Bool("crosshair_center")));
             string lang = s["language"];
             a.Add("--ao2_game_language=" + (Array.IndexOf(Languages, lang) >= 0 ? lang : "auto"));
 

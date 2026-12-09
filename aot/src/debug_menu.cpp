@@ -960,6 +960,7 @@ namespace
         {"Depth of field", "Blurs objects that are out of focus."},
         {"Shadow resolution", "Sharper shadow edges at a GPU cost. Auto uses the game's default."},
         {"HUD scale", "Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner."},
+        {"Centre crosshair", "Puts the hip-fire crosshair at the centre of the screen (the game's is a little above it); the shots follow it. Not in online co-op."},
         {"Field of view", "Field of view on foot. The game's default is 70\xC2\xB0."},
         {"Aiming zoom", "How much aiming zooms in: 1 is the game's default, 0 is no zoom. Does not affect the sniper scope."},
         {"Camera shake", "Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged."},

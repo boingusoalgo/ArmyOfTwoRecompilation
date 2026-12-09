@@ -15,7 +15,7 @@ namespace ao2::fov
   // `controller` is drawn with `drawn` degrees for the game's `game`. Sets
   // the lens shift of its projection (the next FPerspectiveMatrix on this
   // thread) that keeps the crosshair over the direction the shot goes.
-  void NoteView(const uint8_t *base, uint32_t controller, float game, float drawn);
+  void NoteView(uint8_t *base, uint32_t controller, float game, float drawn);
   // FPerspectiveMatrix (aspect_ratio.cpp): the lens shift to add to the
   // matrix being built (clip-space x and y per unit of depth), once; false
   // when there is none.

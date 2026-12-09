@@ -103,6 +103,7 @@
 REXCVAR_DEFINE_STRING(ao2_launcher_settings, "", "General",
                       "The launcher's settings file (the launcher passes it): the in-game Graphics page saves "
                       "its changes there too");
+REXCVAR_DECLARE(double, ao2_ui_scale);
 
 
 namespace
@@ -338,6 +339,8 @@ namespace
           {"80%", "0.8"}, {"85%", "0.85"}, {"90%", "0.9"}, {"95%", "0.95"}, {"100%", "1"}, {"105%", "1.05"},
           {"110%", "1.1"}, {"115%", "1.15"}, {"120%", "1.2"}, {"125%", "1.25"}, {"130%", "1.3"}, {"135%", "1.35"},
           {"140%", "1.4"}, {"145%", "1.45"}, {"150%", "1.5"}}},
+        {"Centre crosshair", nullptr, When::kNow, "ao2_crosshair_center", "b", "crosshair_center",
+         {{"Off", "false"}, {"On", "true"}}},
     };
     return settings;
   }
@@ -351,8 +354,10 @@ namespace
     return section;
   }
   constexpr int kGraphicsRows = 7;
+  // HUD scale (12) is the Display section's slider under them (HudSlider).
+  constexpr int kHudScale = 12;
   constexpr int kGraphicsSections[2][kGraphicsRows] = {
-      {0, 1, 2, 3, 4, 5, 12},
+      {0, 1, 2, 3, 4, 5, 13},
       {6, 7, 8, 9, 10, 11, -1},
   };
 
@@ -847,16 +852,20 @@ namespace
     StoreU32(base, widget + kHiddenWord, hidden ? word | kHiddenMask : word & ~kHiddenMask);
   }
 
-  void SetLabel(PPCContext &ctx, uint8_t *base, uint32_t label, const char *english)
+  void SetLabelText(PPCContext &ctx, uint8_t *base, uint32_t label, const std::string &text)
   {
     Scratch s(ctx);
-    std::string text = GameTr(english);
     // The binding's markup too: a refresh would bring the old text back.
     CallGuest(ctx, base, kFStringFree, s.top, label + kLabelMarkup);
     MakeString(ctx, base, s, label + kLabelMarkup, text);
     MakeString(ctx, base, s, s.String(0), text);
     CallGuest(ctx, base, kLabelSetValue, s.top, label, s.String(0));
     CallGuest(ctx, base, kFStringFree, s.top, s.String(0));
+  }
+
+  void SetLabel(PPCContext &ctx, uint8_t *base, uint32_t label, const char *english)
+  {
+    SetLabelText(ctx, base, label, GameTr(english));
   }
 
   // A button's caption, already in the game's 8-bit text: its markup becomes
@@ -1427,6 +1436,107 @@ namespace
     }
   }
 
+  // HUD scale: the Display section's slider, 50-150 %, the Options screen's
+  // brightness slider (UISlider) under the rows. Its binding to the profile's
+  // GammaSetting is cut (the markup emptied, the field None: the page's
+  // Accept publishes every widget's value, and a refresh would read it), so
+  // its range is ours. The slider moves itself (left / right one percent,
+  // held: repeated; the menus' mouse drags it, DragSlider); every pad poll
+  // gives its value to ao2_ui_scale (the HUD reads it every frame), the label
+  // shows it, and it is saved once it has rested a moment.
+  constexpr uint32_t kSliderBinding = 956;     // UISlider.DataSource (UIDataStoreBinding)
+  constexpr uint32_t kBindingMarkup = 12;      // .MarkupString (FString)
+  constexpr uint32_t kBindingField = 32;       // .DataStoreField (FName)
+  constexpr uint32_t kSliderValue = 1004;      // UISlider.SliderValue (UIRangeData: Current, Min, Max, Nudge)
+  constexpr int kHudMin = 50, kHudMax = 150;   // percent
+  constexpr uint32_t kHudSaveDelay = 400;      // ms
+  uint32_t g_hud_slider = 0, g_hud_label = 0;  // the Graphics page's
+  int g_hud_value = -1;                        // the slider's value last taken
+  int g_hud_shown = -1;                        // the percentage on the label
+  uint32_t g_hud_unsaved = 0;                  // GetTickCount of a change not saved yet, 0 none
+
+  float LoadF32(const uint8_t *base, uint32_t addr) { return std::bit_cast<float>(LoadU32(base, addr)); }
+  void StoreF32(uint8_t *base, uint32_t addr, float f) { StoreU32(base, addr, std::bit_cast<uint32_t>(f)); }
+
+  int HudPercent()
+  {
+    return std::clamp(static_cast<int>(std::lround(REXCVAR_GET(ao2_ui_scale) * 100.0)), kHudMin, kHudMax);
+  }
+
+  bool HudSliderLive(const uint8_t *base)
+  {
+    return g_hud_slider && IsPage(base, LoadU32(base, g_hud_slider + kOwnerScene), Page::kGraphics);
+  }
+
+  void SaveHudScale()
+  {
+    char text[16];
+    std::snprintf(text, sizeof(text), "%.2f", HudPercent() / 100.0);
+    ao2::gfxmenu::SaveValue("ao2_ui_scale", text, "hardware.toml", "ui_scale");
+    Setting &s = Settings()[kHudScale];
+    s.running = s.chosen = CurrentChoice(s);
+    g_hud_unsaved = 0;
+  }
+
+  // The page's slider made HUD scale's (SetupGraphics).
+  void SetupHudSlider(uint8_t *base, uint32_t slider, uint32_t label)
+  {
+    g_hud_slider = slider;
+    g_hud_label = label;
+    g_hud_shown = -1;
+    uint32_t binding = slider + kSliderBinding;
+    StoreU32(base, binding + kBindingMarkup + 4, 0); // an empty markup (the text stays the string's)
+    StoreU32(base, binding + kBindingField, 0);
+    StoreU32(base, binding + kBindingField + 4, 0);
+    g_hud_value = HudPercent();
+    StoreF32(base, slider + kSliderValue, float(g_hud_value));
+    StoreF32(base, slider + kSliderValue + 4, float(kHudMin));
+    StoreF32(base, slider + kSliderValue + 8, float(kHudMax));
+    StoreF32(base, slider + kSliderValue + 12, 1.0f);
+  }
+
+  // Every pad poll: the slider's value to the cvar (or the cvar's, changed
+  // elsewhere, the F1 menu, to the slider), the label, the save.
+  void UpdateHudSlider(PPCContext &ctx, uint8_t *base)
+  {
+    bool live = HudSliderLive(base);
+    if (g_hud_unsaved && (!live || GetTickCount() - g_hud_unsaved >= kHudSaveDelay))
+    {
+      SaveHudScale();
+    }
+    if (!live || g_graphics_section != 0)
+    {
+      return;
+    }
+    int value = std::clamp(static_cast<int>(std::lround(LoadF32(base, g_hud_slider + kSliderValue))), kHudMin, kHudMax);
+    int cvar = HudPercent();
+    if (value != g_hud_value)
+    {
+      g_hud_value = value;
+      if (value != cvar)
+      {
+        char text[16];
+        std::snprintf(text, sizeof(text), "%.2f", value / 100.0);
+        rex::cvar::SetFlagByName("ao2_ui_scale", text);
+        g_hud_unsaved = GetTickCount();
+        if (!g_hud_unsaved)
+        {
+          g_hud_unsaved = 1;
+        }
+      }
+    }
+    else if (value != cvar && !g_hud_unsaved)
+    {
+      g_hud_value = value = cvar;
+      StoreF32(base, g_hud_slider + kSliderValue, float(value));
+    }
+    if (g_hud_label && value != g_hud_shown)
+    {
+      g_hud_shown = value;
+      SetLabelText(ctx, base, g_hud_label, GameTr("HUD scale") + "  " + std::to_string(value) + "%");
+    }
+  }
+
   // The Graphics page's rows show the section's settings; the rows it has
   // none for are hidden. Up and down go along the shown rows and the
   // "Controls" button under them, round.
@@ -1457,6 +1567,21 @@ namespace
         SetLabel(ctx, base, g_graphics_labels[i], i == 0 ? s->label : LabelOf(*s));
       }
       ShowIndex(ctx, base, button, *s, s->chosen);
+    }
+    if (HudSliderLive(base))
+    {
+      bool hud = g_graphics_section == 0;
+      SetHidden(base, g_hud_slider, !hud);
+      if (g_hud_label)
+      {
+        SetHidden(base, g_hud_label, !hud);
+      }
+      if (hud)
+      {
+        shown.push_back(g_hud_slider);
+      }
+      g_hud_shown = -1; // the label again
+      UpdateHudSlider(ctx, base);
     }
     if (g_graphics_device)
     {
@@ -1501,12 +1626,14 @@ namespace
       }
       g_rows[button] = Row{Page::kGraphics, i, label};
     }
-    for (const char *name : {"BrightnessSlider", "UILabel_5"})
+    g_hud_slider = g_hud_label = 0;
+    if (w.count("BrightnessSlider"))
     {
-      if (w.count(name))
-      {
-        SetHidden(base, w[name], true);
-      }
+      SetupHudSlider(base, w["BrightnessSlider"], w.count("UILabel_5") ? w["UILabel_5"] : 0);
+    }
+    else if (w.count("UILabel_5"))
+    {
+      SetHidden(base, w["UILabel_5"], true);
     }
     // The device button opens the Controls page.
     g_graphics_device = w.count("UILabelButton_0") ? w["UILabelButton_0"] : 0;
@@ -1848,8 +1975,20 @@ namespace ao2::gfxmenu
     return row && row->page == Page::kPauseOptions;
   }
 
+  bool DragSlider(uint8_t *base, uint32_t widget, float fraction)
+  {
+    if (widget != g_hud_slider || !HudSliderLive(base))
+    {
+      return false;
+    }
+    float v = kHudMin + std::clamp(fraction, 0.0f, 1.0f) * (kHudMax - kHudMin);
+    StoreF32(base, g_hud_slider + kSliderValue, std::round(v));
+    return true;
+  }
+
   bool OnPadPoll(PPCContext &ctx, uint8_t *base, uint32_t user, uint32_t state)
   {
+    UpdateHudSlider(ctx, base);
     Capture &c = g_capture;
     if (c.button && !RowOf(base, c.button))
     {

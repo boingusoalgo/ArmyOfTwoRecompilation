@@ -1691,7 +1691,7 @@ namespace AO2Launcher
                 },
                 new Row
                 {
-                    Kind = RowKind.Slider, Label = "HUD scale", Key = "ui_scale", Min = 0.5, Max = 1.5, Step = 0.05,
+                    Kind = RowKind.Slider, Label = "HUD scale", Key = "ui_scale", Min = 0.5, Max = 1.5, Step = 0.01,
                     Format = v => (v * 100).ToString("0", CultureInfo.InvariantCulture) + "%",
                     Desc = "Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner. " +
                            "Menus keep their size."
@@ -1714,6 +1714,8 @@ namespace AO2Launcher
                     Format = v => v.ToString("0.00", CultureInfo.InvariantCulture),
                     Desc = "Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged."
                 },
+                Toggle("Centre crosshair", "crosshair_center",
+                    "Puts the hip-fire crosshair at the centre of the screen (the game's is a little above it); the shots follow it. Not in online co-op."),
             };
 
             // Controls
