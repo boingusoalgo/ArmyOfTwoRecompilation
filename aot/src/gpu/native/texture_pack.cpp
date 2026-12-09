@@ -621,6 +621,10 @@ namespace ao2::gpu::texture_pack
     SaveRecord(r);
     r = LevelRecord{};
     r.level = level;
+    if (level.empty())
+    {
+      return {}; // between levels: nothing recorded
+    }
     std::vector<uint64_t> order;
     ReadRecord(RecordPath(level), order, r.known);
     Pack &p = StartedPack();

@@ -707,7 +707,12 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       std::unordered_map<uint64_t, PackResident> pack_resident;
       uint64_t pack_resident_bytes = 0;
       uint32_t pack_world_package = 0; // GWorld's package last looked at
-      std::string pack_level;
+      std::string pack_level;          // the key of the level whose textures are in video memory
+      // The new world's key while it settles (CheckPackLevel).
+      bool pack_key_done = false;
+      std::string pack_key_candidate;
+      uint32_t pack_key_frames = 0;
+      std::chrono::steady_clock::time_point pack_key_start;
       ComPtr<IDXGIAdapter3> adapter3; // video memory budget
       uint32_t frame_pso_new = 0, frame_shader_slow = 0, frame_pso_queued = 0;
       std::chrono::steady_clock::time_point last_present;
@@ -4884,7 +4889,25 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       auto plausible = [](uint32_t p) { return p >= 0x40000000 && p < 0x90000000 && !(p & 3); };
       uint32_t world = load(kWorld);
       uint32_t package = plausible(world) ? load(world + 40) : 0;
-      if (!plausible(package) || package == g.pack_world_package)
+      if (!plausible(package))
+      {
+        return;
+      }
+      if (package != g.pack_world_package)
+      {
+        // A new world: its key is settled over the next frames (below).
+        // Meanwhile nothing is recorded for the last level.
+        g.pack_world_package = package;
+        g.pack_key_done = false;
+        g.pack_key_candidate.clear();
+        g.pack_key_frames = 0;
+        g.pack_key_start = std::chrono::steady_clock::now();
+        if (!g.pack_level.empty())
+        {
+          texture_pack::EnterLevel(std::string());
+        }
+      }
+      if (g.pack_key_done)
       {
         return;
       }
@@ -4895,39 +4918,58 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       }
       // A level started from a save or checkpoint is a package named
       // "Checkpoint" whatever the map: the map's first streaming level
-      // (WorldInfo.StreamingLevels[0].PackageName) tells them apart. The
-      // WorldInfo is the persistent level's first actor (world +80, +140).
+      // (WorldInfo.StreamingLevels[0].PackageName, e.g. 05_map_world) tells
+      // them apart. The WorldInfo is the persistent level's first actor
+      // (world +80, +140). Its StreamingLevels are still empty on the first
+      // frames of the new world: the key waits for them (up to 10 s, then
+      // the package's name alone) and must read the same for 30 frames.
       static const uint32_t info_class = ao2::ue3::FindClass(base, "WorldInfo");
       static const int32_t streaming_levels = ao2::ue3::PropertyOffset(base, "WorldInfo", "StreamingLevels");
       static const int32_t package_name = ao2::ue3::PropertyOffset(base, "LevelStreaming", "PackageName");
+      double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - g.pack_key_start).count();
       uint32_t level = load(world + 80);
       uint32_t actors = plausible(level) ? load(level + 140) : 0;
       uint32_t info = plausible(actors) ? load(actors) : 0;
-      if (!info_class || !plausible(info) || !ao2::ue3::IsA(base, info, info_class))
-      {
-        return; // not set up yet: looked at again next frame
-      }
-      if (streaming_levels >= 0 && package_name >= 0)
+      std::string sub;
+      if (info_class && plausible(info) && ao2::ue3::IsA(base, info, info_class) && streaming_levels >= 0 &&
+          package_name >= 0)
       {
         uint32_t data = load(info + uint32_t(streaming_levels));
         uint32_t count = load(info + uint32_t(streaming_levels) + 4);
         uint32_t first = count && count < 1024 && plausible(data) ? load(data) : 0;
         if (plausible(first))
         {
-          std::string sub = ao2::ue3::Name(base, load(first + uint32_t(package_name)));
-          if (!sub.empty() && sub != "None")
+          sub = ao2::ue3::Name(base, load(first + uint32_t(package_name)));
+          if (sub == "None")
           {
-            name += "+" + sub;
+            sub.clear();
           }
         }
       }
-      g.pack_world_package = package;
-      if (name == g.pack_level)
+      if (sub.empty() && waited < 10.0)
       {
         return;
       }
-      g.pack_level = name;
-      PreloadPackLevel(name, texture_pack::EnterLevel(name));
+      std::string key = sub.empty() ? name : name + "+" + sub;
+      if (key != g.pack_key_candidate)
+      {
+        g.pack_key_candidate = key;
+        g.pack_key_frames = 0;
+        return;
+      }
+      if (++g.pack_key_frames < 30)
+      {
+        return;
+      }
+      g.pack_key_done = true;
+      if (key == g.pack_level)
+      {
+        // The same map again (a checkpoint restart): its textures are still in place.
+        texture_pack::EnterLevel(key);
+        return;
+      }
+      g.pack_level = key;
+      PreloadPackLevel(key, texture_pack::EnterLevel(key));
     }
 
     // Pack pictures created in one frame: past this, the rest wait for the

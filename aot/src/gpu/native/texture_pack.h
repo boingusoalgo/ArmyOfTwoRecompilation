@@ -120,7 +120,9 @@ namespace ao2::gpu::texture_pack
   void Used(uint64_t fingerprint);
   // The game went to `level`: the last level's new fingerprints are saved,
   // and this one's recorded fingerprints that the pack has are returned, in
-  // first-use order (render thread; waits for the pack's index).
+  // first-use order (render thread; waits for the pack's index). An empty
+  // name only saves the last level's record and records nothing until the
+  // next level.
   std::vector<uint64_t> EnterLevel(const std::string &level);
 
   // The renderer could not create the texture from it: not tried again.
