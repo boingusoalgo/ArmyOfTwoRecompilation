@@ -190,6 +190,7 @@ namespace AO2Launcher
             }
             Installer.CustomRoot = S["install_dir"];
             gameExe = Game.Find(S);
+            RefreshTexturePacks();
             // The launcher always opens on the main screen; without the game files its button reads
             // INSTALL and leads to the installation.
             InitInstall();
@@ -205,6 +206,7 @@ namespace AO2Launcher
             {
                 S.Reload();
                 RefreshProfiles();
+                RefreshTexturePacks();
                 // The rows were made again (the achievements): without a layout they have no place yet
                 // and stay unseen until the wheel lays them out.
                 if (ClientSize.Width > 0 && WindowState != FormWindowState.Minimized)
@@ -1526,6 +1528,48 @@ namespace AO2Launcher
             return new Row { Kind = RowKind.Choice, Label = label, Key = key, Desc = desc, Values = new[] { "0", "1" }, Names = new[] { off, on } };
         }
 
+        // Texture packs (TexturePacks.cs): the row's choices are read again when the launcher comes back to the front.
+        Row packRow;
+        List<TexturePacks.Pack> texturePacks = new List<TexturePacks.Pack>();
+
+        void RefreshTexturePacks()
+        {
+            texturePacks = TexturePacks.List(gameExe);
+            var values = new List<string> { "0" };
+            values.AddRange(texturePacks.Select(p => p.Value));
+            // A pack that is gone stays chosen (shown as not found) until another is picked.
+            string current = S["texture_pack"];
+            if (!values.Contains(current))
+            {
+                values.Add(current);
+            }
+            if (packRow != null)
+            {
+                packRow.Values = values.ToArray();
+            }
+        }
+
+        string PackName(int i, bool drop)
+        {
+            string v = packRow.Values[i];
+            if (v == "0")
+            {
+                return L.T("OFF");
+            }
+            string name = v == "1" ? L.T("'textures' folder") : v;
+            TexturePacks.Pack p = texturePacks.FirstOrDefault(x => x.Value == v);
+            if (p == null)
+            {
+                return name + L.T(" (not found)");
+            }
+            if (!drop)
+            {
+                return name;
+            }
+            return name + "   —   " + L.F("{0} textures", p.Files.ToString("N0", CultureInfo.InvariantCulture)) + ", " +
+                   TexturePacks.Size(p.Bytes);
+        }
+
         void BuildRows()
         {
             // Graphics
@@ -1660,9 +1704,48 @@ namespace AO2Launcher
                     "and the input lag grows a little."),
                 Toggle("Anisotropic filtering", "aniso", "Sharper textures at oblique angles (16×). Almost no performance cost.",
                     "OFF", "16×"),
-                Toggle("Upscaled textures", "texture_pack",
-                    "Replaces the game's textures with the ones in the 'textures' folder next to the game (an upscaled " +
-                    "texture pack: DDS files named by the texture's fingerprint). Textures the pack does not have stay as they are."),
+                (packRow = new Row
+                {
+                    Kind = RowKind.Choice, Label = "Texture pack", Key = "texture_pack", Drop = true,
+                    Values = new[] { "0" }, Name = i => PackName(i, false), DropName = i => PackName(i, true),
+                    Desc = "Upscaled textures in place of the game's own. Each folder in 'texture_packs' next to the game is a " +
+                           "pack (DDS files named by the texture's fingerprint); textures a pack does not have stay as they are. " +
+                           "Applies from the next start of the game."
+                }),
+                new Row
+                {
+                    Kind = RowKind.Button, Label = "Texture packs folder", ButtonText = () => "OPEN",
+                    Click = () =>
+                    {
+                        string root = TexturePacks.Root(gameExe);
+                        if (root == null)
+                        {
+                            ShowToast(L.T("Game not found"), true);
+                            return;
+                        }
+                        try
+                        {
+                            Directory.CreateDirectory(root);
+                        }
+                        catch
+                        {
+                        }
+                        Game.OpenFolder(root);
+                    },
+                    Desc = "Open the folder of texture packs. Put each pack in a folder of its own there; " +
+                           "the list above is read again when you come back to the launcher."
+                },
+                new Row
+                {
+                    Kind = RowKind.Choice, Label = "Texture pack loading", Key = "texture_preload",
+                    Values = new[] { "0", "1", "2" }, Names = new[] { "AS SHOWN", "PRELOAD", "PER LEVEL" },
+                    Enabled = () => S["texture_pack"] != "0",
+                    Desc = "Per level: on each loading screen the textures the level used the last times are put in video " +
+                           "memory and the last level's are freed, so nothing loads during play (a level's first visit " +
+                           "records them; the loading screen may take a few seconds longer). Preload: the pack is read into " +
+                           "memory while the game starts, up to half of the free memory. As shown: each texture is read when " +
+                           "it first appears. The game's own textures show until the pack's are ready."
+                },
                 Toggle("Dump textures", "texture_dump",
                     "For making a texture pack: every texture the game shows is saved to the 'texture_dump' folder next to " +
                     "the game, named by its fingerprint. Ones the pack already replaces are skipped. Uses disk space; turn it off to play."),
