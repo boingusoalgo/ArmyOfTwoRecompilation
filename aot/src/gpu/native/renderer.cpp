@@ -86,9 +86,10 @@ REXCVAR_DEFINE_INT32(ao2_shadow_resolution, 0, "GPU",
                      "Shadow map resolution: 0 = as the render resolution, or 1024, 2048, 4096 (host pixels of the "
                      "game's shadow buffer)");
 REXCVAR_DEFINE_DOUBLE(ao2_lod_distance, 1.0, "GPU",
-                      "LOD distance: how much farther away (1 to 4 times) the detailed texture mips and character "
-                      "LODs are kept. Textures get a mip bias of -log2(value); skeletal meshes their LOD for a "
-                      "screen size this many times larger (not in online co-op, whose LOD is shared)");
+                      "LOD distance: how much farther away (1 to 4 times) textures and meshes keep their detail: "
+                      "a texture mip bias of -log2(value), UE3 texture streaming and static mesh LODs "
+                      "(lod_distance.cpp; static meshes from the next level load) and skeletal mesh LODs "
+                      "(coop_lod.cpp; not in online co-op, whose LOD is shared)");
 REXCVAR_DEFINE_INT32(ao2_post_debug, 0, "Debug",
                      "Post effects: 1 = show the ambient occlusion instead of the scene");
 REXCVAR_DECLARE(bool, ao2_native_gpu_vsync);

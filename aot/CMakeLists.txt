@@ -128,6 +128,7 @@ set(ARMYOFTWORECOMP_SOURCES
     src/coop_state_hash.cpp
     src/ue3_reflect.cpp
     src/coop_lod.cpp
+    src/lod_distance.cpp
     src/coop_streaming.cpp
     src/audio_listener_guard.cpp
     src/aspect_ratio.cpp
