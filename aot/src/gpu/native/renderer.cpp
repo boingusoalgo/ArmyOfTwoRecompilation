@@ -4893,6 +4893,34 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       {
         return;
       }
+      // A level started from a save or checkpoint is a package named
+      // "Checkpoint" whatever the map: the map's first streaming level
+      // (WorldInfo.StreamingLevels[0].PackageName) tells them apart. The
+      // WorldInfo is the persistent level's first actor (world +80, +140).
+      static const uint32_t info_class = ao2::ue3::FindClass(base, "WorldInfo");
+      static const int32_t streaming_levels = ao2::ue3::PropertyOffset(base, "WorldInfo", "StreamingLevels");
+      static const int32_t package_name = ao2::ue3::PropertyOffset(base, "LevelStreaming", "PackageName");
+      uint32_t level = load(world + 80);
+      uint32_t actors = plausible(level) ? load(level + 140) : 0;
+      uint32_t info = plausible(actors) ? load(actors) : 0;
+      if (!info_class || !plausible(info) || !ao2::ue3::IsA(base, info, info_class))
+      {
+        return; // not set up yet: looked at again next frame
+      }
+      if (streaming_levels >= 0 && package_name >= 0)
+      {
+        uint32_t data = load(info + uint32_t(streaming_levels));
+        uint32_t count = load(info + uint32_t(streaming_levels) + 4);
+        uint32_t first = count && count < 1024 && plausible(data) ? load(data) : 0;
+        if (plausible(first))
+        {
+          std::string sub = ao2::ue3::Name(base, load(first + uint32_t(package_name)));
+          if (!sub.empty() && sub != "None")
+          {
+            name += "+" + sub;
+          }
+        }
+      }
       g.pack_world_package = package;
       if (name == g.pack_level)
       {

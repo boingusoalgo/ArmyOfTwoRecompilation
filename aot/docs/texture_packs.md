@@ -39,7 +39,9 @@ and `read on demand in N ms` for each file the renderer had to ask for.
 
 With `ao2_texture_pack_level_preload` (launcher: Texture pack loading = PER
 LEVEL), the GPU thread watches GWorld's package (the level's name, `Shell` for
-the menus). When it changes, on the loading screen:
+the menus), with the name of the map's first streaming level after a `+`
+(a level started from a save or checkpoint is a package called `Checkpoint`
+whatever the map). When it changes, on the loading screen:
 
 1. The last level's record is saved: `texture_levels\<level>.txt` next to the
    game (`ao2_texture_levels_dir`) lists every fingerprint the level showed, in
