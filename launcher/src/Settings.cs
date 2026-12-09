@@ -24,7 +24,7 @@ namespace AO2Launcher
             { "fps_overlay", "0" },
             { "aniso", "0" },
             { "texture_pack", "0" },
-            { "texture_preload", "1" },
+            { "texture_preload", "2" },
             { "texture_dump", "0" },
             { "aa", "off" },
             { "ao", "off" },

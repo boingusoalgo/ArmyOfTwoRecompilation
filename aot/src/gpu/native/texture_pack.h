@@ -108,6 +108,21 @@ namespace ao2::gpu::texture_pack
   // ahead of the preload; ask again in a later frame), null without
   // `pending` if the pack has none or it is unusable (logged once).
   std::shared_ptr<const DdsImage> Get(uint64_t fingerprint, bool &pending);
+  // ---- Level records (the renderer's per-level preload) ----
+  //
+  // Which fingerprints each level showed, in the order they first appeared:
+  // `texture_levels\<level>.txt` next to the executable (ao2_texture_levels_dir),
+  // one per line, and `levels\<level>.txt` in the pack folder if the pack
+  // brings its own. Pack-independent: any pack's files for them can be used.
+
+  // The renderer computed `fingerprint` for a texture of the current level
+  // (render thread).
+  void Used(uint64_t fingerprint);
+  // The game went to `level`: the last level's new fingerprints are saved,
+  // and this one's recorded fingerprints that the pack has are returned, in
+  // first-use order (render thread; waits for the pack's index).
+  std::vector<uint64_t> EnterLevel(const std::string &level);
+
   // The renderer could not create the texture from it: not tried again.
   void MarkUnusable(uint64_t fingerprint);
 

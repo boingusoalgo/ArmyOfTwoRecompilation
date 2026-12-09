@@ -57,6 +57,7 @@
 #include "shader_capture.h"
 #include "texture_loader.h"
 #include "texture_pack.h"
+#include "../../ue3_reflect.h"
 #include "../../cyrillic_fonts.h"
 #include "../../aspect_ratio.h"
 #include "../../keyboard_prompts.h"
@@ -71,6 +72,8 @@ using rex::graphics::FormatInfo;
 REXCVAR_DECLARE(int32_t, ao2_native_gpu_capture_frame);
 REXCVAR_DECLARE(int32_t, ao2_native_gpu_writeback_texels);
 REXCVAR_DECLARE(bool, ao2_native_gpu_debug_layer);
+REXCVAR_DECLARE(bool, ao2_texture_pack_level_preload);
+REXCVAR_DECLARE(int32_t, ao2_texture_pack_vram_mb);
 REXCVAR_DECLARE(std::string, ao2_native_gpu_adapter);
 REXCVAR_DECLARE(bool, ao2_native_gpu_async_pipelines);
 REXCVAR_DEFINE_BOOL(ao2_prompts_debug, false, "Debug",
@@ -299,6 +302,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       // fingerprint is still being read (or waits for this frame's budget).
       uint64_t pack_pending = 0;
       std::shared_ptr<const texture_pack::DdsImage> pack_image;
+      uint64_t pack_fingerprint = 0; // of the pack picture shown
       // Reloaded in close succession (a video, a texture drawn into by the
       // CPU): neither dumped nor replaced.
       bool dynamic = false;
@@ -691,6 +695,20 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       // Texture pack pictures created this frame: time and upload bytes.
       uint64_t frame_pack_ns = 0, frame_pack_bytes = 0;
       uint32_t frame_pack_textures = 0;
+      // Texture pack textures kept in video memory for the current level
+      // (see "Texture pack levels"), by fingerprint.
+      struct PackResident
+      {
+        ComPtr<ID3D12Resource> resource;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN; // the file's
+        uint32_t levels = 1;
+        uint64_t bytes = 0;
+      };
+      std::unordered_map<uint64_t, PackResident> pack_resident;
+      uint64_t pack_resident_bytes = 0;
+      uint32_t pack_world_package = 0; // GWorld's package last looked at
+      std::string pack_level;
+      ComPtr<IDXGIAdapter3> adapter3; // video memory budget
       uint32_t frame_pso_new = 0, frame_shader_slow = 0, frame_pso_queued = 0;
       std::chrono::steady_clock::time_point last_present;
       uint64_t phase_ns[10] = {};
@@ -2090,6 +2108,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       char name[128] = {};
       WideCharToMultiByte(CP_UTF8, 0, ad.Description, -1, name, sizeof(name) - 1, nullptr, nullptr);
       NativeLog("native renderer adapter: %s\n", name);
+      adapter.As(&g.adapter3);
       LUID luid = g.device->GetAdapterLuid();
       ao2::perf::SetAdapter(luid.LowPart, luid.HighPart);
 
@@ -4578,14 +4597,14 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       return true;
     }
 
-    // The texture pack's picture for the texture (texture_pack.h), if it has
-    // one: created in the file's format and size, with the file's mips. On
-    // failure `t` is left as it was.
-    bool CreatePackTexture(CachedTexture &t, uint64_t fingerprint, const texture_pack::DdsImage &img)
+    // A texture made from a pack file (texture_pack.h): created in the file's
+    // format and size, with the file's mips, and uploaded. Null on failure
+    // (the file is then not tried again).
+    ComPtr<ID3D12Resource> CreatePackResource(uint64_t fingerprint, const texture_pack::DdsImage &img, uint64_t &bytes)
     {
-      auto host = std::make_unique<HostTextureFormat>(
-          texture_pack::ReplacementFormat(img.format, GetHostTextureFormat(t.desc.format)));
-      uint32_t block = host->host_block;
+      // The resource's format depends on the file's only (the guest's swizzle is the view's).
+      HostTextureFormat host = texture_pack::ReplacementFormat(img.format, HostTextureFormat{});
+      uint32_t block = host.host_block;
       D3D12_RESOURCE_DESC rd = {};
       rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
       // Block-compressed resources are whole blocks wide and high.
@@ -4593,7 +4612,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       rd.Height = (img.height + block - 1) / block * block;
       rd.DepthOrArraySize = 1;
       rd.MipLevels = uint16_t(img.levels.size());
-      rd.Format = host->resource;
+      rd.Format = host.resource;
       rd.SampleDesc.Count = 1;
 
       uint32_t subresources = uint32_t(img.levels.size());
@@ -4608,7 +4627,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
         NativeLog("texture pack: %s is too large (%ux%u)\n", texture_pack::FingerprintName(fingerprint).c_str(),
                   img.width, img.height);
         texture_pack::MarkUnusable(fingerprint);
-        return false;
+        return nullptr;
       }
       ComPtr<ID3D12Resource> resource;
       D3D12_HEAP_PROPERTIES hp = {D3D12_HEAP_TYPE_DEFAULT};
@@ -4622,7 +4641,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
                   texture_pack::FingerprintName(fingerprint).c_str(), unsigned(hr), unsigned(rd.Format),
                   unsigned(rd.Width), rd.Height, subresources);
         texture_pack::MarkUnusable(fingerprint);
-        return false;
+        return nullptr;
       }
       void *mapped = nullptr;
       D3D12_GPU_VIRTUAL_ADDRESS gpu = Upload(nullptr, total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &mapped);
@@ -4634,7 +4653,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       if (!gpu)
       {
         DeferRelease(std::move(resource));
-        return false;
+        return nullptr;
       }
       uint64_t base_offset = gpu - CurrentFrame().upload->GetGPUVirtualAddress();
       for (uint32_t level = 0; level < subresources; ++level)
@@ -4665,9 +4684,16 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       }
       Transition(resource.Get(), state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
       g.texture_upload_bytes += total;
-      g.frame_pack_bytes += total;
-      ++g.frame_pack_textures;
+      bytes = total;
+      return resource;
+    }
 
+    // `t` shows a pack texture (in the shader resource state) in place of
+    // the guest's picture, through the guest's channel mapping.
+    void BindPackTexture(CachedTexture &t, uint64_t fingerprint, ComPtr<ID3D12Resource> resource,
+                         DXGI_FORMAT file_format, uint32_t levels)
+    {
+      t.pack_fingerprint = fingerprint;
       DeferRelease(std::move(t.resource));
       if (t.guest)
       {
@@ -4675,10 +4701,11 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
         t.guest.reset();
       }
       t.resource = std::move(resource);
-      t.state = state;
-      t.pack_host = std::move(host);
+      t.state = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+      t.pack_host = std::make_unique<HostTextureFormat>(
+          texture_pack::ReplacementFormat(file_format, GetHostTextureFormat(t.desc.format)));
       t.host = t.pack_host.get();
-      t.mip_levels = subresources;
+      t.mip_levels = levels;
       t.array_size = 1;
       t.depth = 1;
       t.pack = true;
@@ -4686,7 +4713,193 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       t.pack_image.reset();
       t.replaced = t.prompt = false;
       t.loaded = true;
+    }
+
+    // The texture pack's picture for the texture, made from the file. On
+    // failure `t` is left as it was.
+    bool CreatePackTexture(CachedTexture &t, uint64_t fingerprint, const texture_pack::DdsImage &img)
+    {
+      uint64_t bytes = 0;
+      ComPtr<ID3D12Resource> resource = CreatePackResource(fingerprint, img, bytes);
+      if (!resource)
+      {
+        return false;
+      }
+      g.frame_pack_bytes += bytes;
+      ++g.frame_pack_textures;
+      BindPackTexture(t, fingerprint, std::move(resource), img.format, uint32_t(img.levels.size()));
       return true;
+    }
+
+    // ------------------------------------------------------------ Texture pack levels
+    //
+    // With ao2_texture_pack_level_preload, the pack's textures a level used
+    // the last times (texture_pack.h: level records) are created in video
+    // memory when the level loads: the GPU thread does it in one go when
+    // GWorld's package changes name (the loading screen stays up meanwhile),
+    // and lets go of the last level's ones it does not need. During play the
+    // pack then needs no reads or uploads, except for textures the record does
+    // not have yet (a first visit), which load as before and are recorded.
+
+    // Video memory the level's pack textures may take.
+    uint64_t PackVramBudget()
+    {
+      int32_t mb = REXCVAR_GET(ao2_texture_pack_vram_mb);
+      if (mb > 0)
+      {
+        return uint64_t(mb) << 20;
+      }
+      // Auto: what the system gives the game, less what it uses besides the
+      // pack's resident textures, less 2 GB to spare.
+      DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+      if (g.adapter3 && SUCCEEDED(g.adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+      {
+        uint64_t others = info.CurrentUsage > g.pack_resident_bytes ? info.CurrentUsage - g.pack_resident_bytes : 0;
+        uint64_t spare = 2048ull << 20;
+        return info.Budget > others + spare ? info.Budget - others - spare : 0;
+      }
+      return 4096ull << 20;
+    }
+
+    void PreloadPackLevel(const std::string &level, const std::vector<uint64_t> &record)
+    {
+      auto start = std::chrono::steady_clock::now();
+      uint64_t budget = PackVramBudget();
+      std::unordered_set<uint64_t> wanted(record.begin(), record.end());
+      // The last level's textures this one does not use. Textures that show
+      // them keep them until they go.
+      size_t released = 0;
+      uint64_t released_bytes = 0;
+      for (auto it = g.pack_resident.begin(); it != g.pack_resident.end();)
+      {
+        if (!wanted.count(it->first))
+        {
+          ++released;
+          released_bytes += it->second.bytes;
+          g.pack_resident_bytes -= it->second.bytes;
+          DeferRelease(std::move(it->second.resource));
+          it = g.pack_resident.erase(it);
+        }
+        else
+        {
+          ++it;
+        }
+      }
+      size_t kept = g.pack_resident.size();
+      // Files are read by the pack's workers a window ahead of the uploads.
+      constexpr size_t kWindow = 48;
+      std::vector<uint64_t> todo;
+      for (uint64_t fp : record)
+      {
+        if (!g.pack_resident.count(fp))
+        {
+          todo.push_back(fp);
+        }
+      }
+      size_t asked = 0, loaded = 0, missing = 0;
+      uint64_t loaded_bytes = 0;
+      bool full = false;
+      // Pictures handed over while asking (Get gives one read past the
+      // memory cache's budget only once).
+      std::unordered_map<uint64_t, std::shared_ptr<const texture_pack::DdsImage>> early;
+      for (size_t i = 0; i < todo.size() && !full; ++i)
+      {
+        for (; asked < todo.size() && asked < i + kWindow; ++asked)
+        {
+          bool pending = false;
+          // Asking queues the read.
+          if (auto img = texture_pack::Get(todo[asked], pending))
+          {
+            early[todo[asked]] = std::move(img);
+          }
+        }
+        std::shared_ptr<const texture_pack::DdsImage> img;
+        if (auto e = early.find(todo[i]); e != early.end())
+        {
+          img = std::move(e->second);
+          early.erase(e);
+        }
+        for (int waits = 0; !img; ++waits)
+        {
+          bool pending = false;
+          img = texture_pack::Get(todo[i], pending);
+          if (img || !pending || waits > 30000) // 30 s for one file: give up on it
+          {
+            break;
+          }
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!img)
+        {
+          ++missing;
+          continue;
+        }
+        if (g.pack_resident_bytes + img->data.size() > budget)
+        {
+          full = true;
+          break;
+        }
+        uint64_t bytes = 0;
+        ComPtr<ID3D12Resource> resource = CreatePackResource(todo[i], *img, bytes);
+        if (!resource)
+        {
+          ++missing;
+          continue;
+        }
+        State::PackResident &r = g.pack_resident[todo[i]];
+        r.resource = std::move(resource);
+        r.format = img->format;
+        r.levels = uint32_t(img->levels.size());
+        r.bytes = bytes;
+        g.pack_resident_bytes += bytes;
+        loaded_bytes += bytes;
+        ++loaded;
+      }
+      // The uploads are done before the level's first frame draws with them.
+      FlushAndWait();
+      double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      NativeLog("texture pack: level %s: %zu recorded textures in the pack, %zu kept from the last level, %zu loaded "
+                "(%.0f MB) in %.2f s, %zu unusable; released %zu (%.0f MB); %.0f MB in video memory of %.0f MB "
+                "allowed%s\n",
+                level.c_str(), record.size(), kept, loaded, loaded_bytes / 1048576.0, seconds, missing, released,
+                released_bytes / 1048576.0, g.pack_resident_bytes / 1048576.0, budget / 1048576.0,
+                full ? " (full: the rest loads when shown)" : "");
+    }
+
+    // Once per frame on the GPU thread: a new level (GWorld's package by
+    // another name) gets its pack textures into video memory.
+    void CheckPackLevel()
+    {
+      if (!texture_pack::PackEnabled() || !REXCVAR_GET(ao2_texture_pack_level_preload))
+      {
+        return;
+      }
+      const uint8_t *base = rex::Runtime::instance()->virtual_membase();
+      constexpr uint32_t kWorld = 0x831F2CC8; // GWorld; +40 its package
+      auto load = [&](uint32_t address) {
+        uint32_t v;
+        std::memcpy(&v, base + address, 4);
+        return _byteswap_ulong(v);
+      };
+      auto plausible = [](uint32_t p) { return p >= 0x40000000 && p < 0x90000000 && !(p & 3); };
+      uint32_t world = load(kWorld);
+      uint32_t package = plausible(world) ? load(world + 40) : 0;
+      if (!plausible(package) || package == g.pack_world_package)
+      {
+        return;
+      }
+      std::string name = ao2::ue3::ObjectName(base, package);
+      if (name.empty() || name == "?")
+      {
+        return;
+      }
+      g.pack_world_package = package;
+      if (name == g.pack_level)
+      {
+        return;
+      }
+      g.pack_level = name;
+      PreloadPackLevel(name, texture_pack::EnterLevel(name));
     }
 
     // Pack pictures created in one frame: past this, the rest wait for the
@@ -4700,6 +4913,17 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
     // True if `t` is now the pack's.
     bool TryPackTexture(CachedTexture &t, uint64_t fingerprint)
     {
+      texture_pack::Used(fingerprint);
+      // Loaded for this level already (on its loading screen): nothing to read or upload.
+      auto resident = g.pack_resident.find(fingerprint);
+      if (resident != g.pack_resident.end())
+      {
+        BindPackTexture(t, fingerprint, resident->second.resource, resident->second.format, resident->second.levels);
+        NativeLog("texture %08X (%ux%u) replaced by the pack's %s (%ux%u), in video memory\n", t.desc.base_address,
+                  t.desc.width, t.desc.height, texture_pack::FingerprintName(fingerprint).c_str(),
+                  unsigned(t.resource->GetDesc().Width), t.resource->GetDesc().Height);
+        return true;
+      }
       bool pending = false;
       if (!t.pack_image)
       {
@@ -4965,6 +5189,8 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
         if (t.validated_frame != g.frame_number)
         {
           t.validated_frame = g.frame_number;
+          // Still shown: part of this level's record too (it may have come from the last level).
+          texture_pack::Used(t.pack_fingerprint);
           uint32_t now = g.write_epoch.load(std::memory_order_relaxed);
           bool changed = prompts_switched && ao2::prompts::MayBeButton(uint32_t(desc.format), desc.width, desc.height);
           if (!changed && t.checked_epoch != now)
@@ -9961,6 +10187,7 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       ao2::spikes::Mark(ao2::spikes::kGpuSwap);
     }
     BeginFrameIfNeeded();
+    CheckPackLevel();
 
     // The frontbuffer is the destination of the frame's last resolve.
     HostTexture *source = nullptr;

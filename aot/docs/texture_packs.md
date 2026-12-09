@@ -35,6 +35,32 @@ the memory budget are read when first shown and not kept. The log says
 `texture pack: preloaded N of M files (X MB) in S s` when the preload is done,
 and `read on demand in N ms` for each file the renderer had to ask for.
 
+## Per level in video memory
+
+With `ao2_texture_pack_level_preload` (launcher: Texture pack loading = PER
+LEVEL), the GPU thread watches GWorld's package (the level's name, `Shell` for
+the menus). When it changes, on the loading screen:
+
+1. The last level's record is saved: `texture_levels\<level>.txt` next to the
+   game (`ao2_texture_levels_dir`) lists every fingerprint the level showed, in
+   the order they first appeared (pack-independent, appended as new ones show
+   up). A pack can bring its own records in `<pack>\levels\<level>.txt`.
+2. Pack textures in video memory that the new level's record does not list are
+   let go (a texture still on screen keeps its own until it goes).
+3. The record's textures that the pack has are read (the workers, a window
+   ahead) and created in video memory, in record order, up to
+   `ao2_texture_pack_vram_mb` (0 = the system's budget for the game, less what
+   the game uses besides them, less 2 GB). The GPU thread does this in one go,
+   so the loading screen stays up a little longer; then a texture of the level
+   gets its pack picture at once, with no read or upload.
+
+A level's first visit has no record: its textures load as shown (above) and
+are recorded for the next time. The log says
+`texture pack: level <name>: N recorded textures in the pack, K kept from the
+last level, L loaded (MB) in S s ... MB in video memory of MB allowed`.
+
+## Creating textures during play
+
 Creating the GPU texture from a file in memory takes a copy into the upload
 buffer; at most 64 MB or 4 ms of pack textures are created per frame, the
 rest the next frames. `hitch:` lines in the log count that time as `pack`.

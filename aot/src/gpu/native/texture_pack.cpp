@@ -34,6 +34,14 @@ REXCVAR_DEFINE_BOOL(ao2_texture_pack_preload, true, "GPU",
                     "when they first appear (up to ao2_texture_pack_cache_mb)");
 REXCVAR_DEFINE_INT32(ao2_texture_pack_cache_mb, 0, "GPU",
                      "Memory for the texture pack's files, in MB; 0 = half of the memory free at start");
+REXCVAR_DEFINE_BOOL(ao2_texture_pack_level_preload, true, "GPU",
+                    "On each loading screen, create the pack textures the level used the last times in video memory "
+                    "(recorded in ao2_texture_levels_dir), and free the last level's");
+REXCVAR_DEFINE_INT32(ao2_texture_pack_vram_mb, 0, "GPU",
+                     "Video memory for a level's pack textures, in MB; 0 = what the system allows less the game's own "
+                     "use and 2 GB");
+REXCVAR_DEFINE_STRING(ao2_texture_levels_dir, "", "GPU",
+                      "Folder of the per-level texture records; empty = 'texture_levels' next to the executable");
 REXCVAR_DEFINE_BOOL(ao2_texture_dump, false, "GPU",
                     "Write every replaceable texture the game shows to ao2_texture_dump_dir as <fingerprint>.dds");
 REXCVAR_DEFINE_STRING(ao2_texture_dump_dir, "", "GPU",
@@ -510,6 +518,129 @@ namespace ao2::gpu::texture_pack
       }
       p.cache.erase(it);
     }
+  }
+
+  // ---- Level records ----
+
+  namespace
+  {
+    struct LevelRecord
+    {
+      std::string level;
+      std::unordered_set<uint64_t> known; // in the file(s) or appended
+      std::vector<uint64_t> fresh;        // not written yet
+      uint64_t uses_since_save = 0;
+    };
+    LevelRecord &TheRecord()
+    {
+      static LevelRecord r;
+      return r;
+    }
+
+    std::string SafeFileName(const std::string &level)
+    {
+      std::string out;
+      for (char c : level)
+      {
+        out += (std::isalnum(uint8_t(c)) || c == '_' || c == '-' || c == '.') ? c : '_';
+      }
+      return out.empty() ? std::string("_") : out;
+    }
+
+    fs::path RecordPath(const std::string &level)
+    {
+      return Folder(REXCVAR_GET(ao2_texture_levels_dir), L"texture_levels") / (SafeFileName(level) + ".txt");
+    }
+
+    void ReadRecord(const fs::path &path, std::vector<uint64_t> &order, std::unordered_set<uint64_t> &seen)
+    {
+      std::ifstream f(path);
+      std::string line;
+      while (std::getline(f, line))
+      {
+        uint64_t fp = ParseFingerprintName(line.substr(0, line.find_first_of(" \t\r")));
+        if (fp && seen.insert(fp).second)
+        {
+          order.push_back(fp);
+        }
+      }
+    }
+
+    // Appends the record's fresh fingerprints to its file (a thread of its
+    // own: the render thread does not wait for the disk).
+    void SaveRecord(LevelRecord &r)
+    {
+      if (r.level.empty() || r.fresh.empty())
+      {
+        return;
+      }
+      std::string text;
+      for (uint64_t fp : r.fresh)
+      {
+        text += FingerprintName(fp);
+        text += '\n';
+      }
+      r.fresh.clear();
+      std::thread([path = RecordPath(r.level), text = std::move(text)] {
+        static std::mutex mutex;
+        std::lock_guard lock(mutex);
+        std::error_code ec;
+        fs::create_directories(path.parent_path(), ec);
+        std::ofstream f(path, std::ios::binary | std::ios::app);
+        f.write(text.data(), std::streamsize(text.size()));
+        if (!f)
+        {
+          NativeLog("texture pack: cannot write %s\n", Utf8(path).c_str());
+        }
+      }).detach();
+    }
+  } // namespace
+
+  void Used(uint64_t fingerprint)
+  {
+    LevelRecord &r = TheRecord();
+    if (r.level.empty())
+    {
+      return;
+    }
+    if (r.known.insert(fingerprint).second)
+    {
+      r.fresh.push_back(fingerprint);
+    }
+    // Now and then, so a crash or quitting loses little.
+    if (++r.uses_since_save >= 2000 || r.fresh.size() >= 256)
+    {
+      r.uses_since_save = 0;
+      SaveRecord(r);
+    }
+  }
+
+  std::vector<uint64_t> EnterLevel(const std::string &level)
+  {
+    LevelRecord &r = TheRecord();
+    SaveRecord(r);
+    r = LevelRecord{};
+    r.level = level;
+    std::vector<uint64_t> order;
+    ReadRecord(RecordPath(level), order, r.known);
+    Pack &p = StartedPack();
+    std::unique_lock lock(p.mutex);
+    p.scanned_cv.wait(lock, [&] { return p.scanned; });
+    lock.unlock();
+    // A record the pack brings (levels\<level>.txt in its folder) adds to ours.
+    std::unordered_set<uint64_t> seen_pack = r.known;
+    ReadRecord(p.folder / "levels" / (SafeFileName(level) + ".txt"), order, seen_pack);
+    std::vector<uint64_t> in_pack;
+    for (uint64_t fp : order)
+    {
+      if (p.files.count(fp))
+      {
+        in_pack.push_back(fp);
+      }
+    }
+    NativeLog("texture pack: level %s, %zu textures recorded, %zu of them in the pack%s\n", level.c_str(),
+              order.size(), in_pack.size(), order.empty() ? " (first visit: recorded now)" : "");
+    return in_pack;
   }
 
   void Dump(uint64_t fingerprint, const GuestTextureDesc &desc)

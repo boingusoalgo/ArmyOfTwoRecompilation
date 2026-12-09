@@ -1737,12 +1737,14 @@ namespace AO2Launcher
                 },
                 new Row
                 {
-                    Kind = RowKind.Choice, Label = "Preload texture pack", Key = "texture_preload",
-                    Values = new[] { "0", "1" }, Names = new[] { "OFF", "ON" },
+                    Kind = RowKind.Choice, Label = "Texture pack loading", Key = "texture_preload",
+                    Values = new[] { "0", "1", "2" }, Names = new[] { "AS SHOWN", "PRELOAD", "PER LEVEL" },
                     Enabled = () => S["texture_pack"] != "0",
-                    Desc = "Reads the whole pack into memory in the background while the game starts, so textures appear " +
-                           "without stutter. Uses up to half of the free memory; textures that do not fit are read when they " +
-                           "first appear. Off: each texture is read when it first appears (the game's own shows until then)."
+                    Desc = "Per level: on each loading screen the textures the level used the last times are put in video " +
+                           "memory and the last level's are freed, so nothing loads during play (a level's first visit " +
+                           "records them; the loading screen may take a few seconds longer). Preload: the pack is read into " +
+                           "memory while the game starts, up to half of the free memory. As shown: each texture is read when " +
+                           "it first appears. The game's own textures show until the pack's are ready."
                 },
                 Toggle("Dump textures", "texture_dump",
                     "For making a texture pack: every texture the game shows is saved to the 'texture_dump' folder next to " +

@@ -258,7 +258,10 @@ namespace AO2Launcher
             if (packOn)
             {
                 a.Add("--ao2_texture_pack_dir=" + TexturePacks.DirArg(pack));
-                a.Add(Flag("ao2_texture_pack_preload", s.Bool("texture_preload")));
+                // 0: as shown, 1: preload into memory, 2: that and each level's textures in video memory.
+                int loading = s.Int("texture_preload");
+                a.Add(Flag("ao2_texture_pack_preload", loading >= 1));
+                a.Add(Flag("ao2_texture_pack_level_preload", loading >= 2));
             }
             a.Add(Flag("ao2_texture_dump", s.Bool("texture_dump")));
             a.Add(Flag("ao2_native_gpu_vsync", s.Bool("vsync")));
