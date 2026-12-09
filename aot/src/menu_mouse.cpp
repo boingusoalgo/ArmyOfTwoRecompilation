@@ -12,8 +12,9 @@
 //    does not move it, it is set (UIScreenObject::SetFocus, vtable +328, as
 //    execSetFocus 0x82727C18 calls it with the player index from sub_82973AF0);
 //  - the left button presses A on it (on an option button or a slider: left
-//    of its middle D-pad left, else D-pad right). The right button keeps its
-//    binding (LT: the weapon shop's stats);
+//    of its middle D-pad left, else D-pad right; the Graphics page's HUD
+//    scale slider is dragged: held, it follows the cursor). The right button
+//    keeps its binding (LT: the weapon shop's stats);
 //  - Enter and Esc are A and B, accept and back (Esc is otherwise Start).
 // The presses go into the pad state of the player with the keyboard
 // (XInputGetState hook, input_script.cpp), so the game takes them as its own
@@ -538,13 +539,25 @@ namespace
     {
       return false;
     }
-    // The frame is letterboxed into the window (renderer.cpp, the present).
+    // The frame is letterboxed into the window, or shown 1:1 and cropped when a little larger
+    // (renderer.cpp, the present): the rectangle the last present used, scaled to this client
+    // area if the swap chain's size differs.
     float gw = float(ao2::aspect::GuestWidth()), gh = float(ao2::aspect::GuestHeight());
     float sw = float(r.right), sh = float(r.bottom);
-    float scale = std::min(sw / gw, sh / gh);
-    float vw = std::floor(gw * scale), vh = std::floor(gh * scale);
-    c.u = (float(p.x) - std::floor((sw - vw) * 0.5f)) / vw;
-    c.v = (float(p.y) - std::floor((sh - vh) * 0.5f)) / vh;
+    float rect[6];
+    if (ao2::gpu::RendererPresentRect(rect) && rect[4] > 0.0f && rect[5] > 0.0f)
+    {
+      float kx = sw / rect[4], ky = sh / rect[5];
+      c.u = (float(p.x) - rect[0] * kx) / (rect[2] * kx);
+      c.v = (float(p.y) - rect[1] * ky) / (rect[3] * ky);
+    }
+    else
+    {
+      float scale = std::min(sw / gw, sh / gh);
+      float vw = std::floor(gw * scale), vh = std::floor(gh * scale);
+      c.u = (float(p.x) - std::floor((sw - vw) * 0.5f)) / vw;
+      c.v = (float(p.y) - std::floor((sh - vh) * 0.5f)) / vh;
+    }
     c.aspect = gh / gw;
     return c.u >= 0.0f && c.u <= 1.0f && c.v >= 0.0f && c.v <= 1.0f;
   }
@@ -1043,6 +1056,14 @@ namespace
   int g_inject_polls = 0;                   // for this many more polls
   uint32_t g_hover = 0;                     // the widget under the cursor
   uint32_t g_kept = 0, g_kept_until = 0;    // an option clicked, kept focused for a while (below)
+  // A slider held with the left button (the Graphics page's HUD scale,
+  // graphics_menu.cpp DragSlider): its bar's left and right in its scene's
+  // viewport, which is vw wide.
+  struct Drag
+  {
+    uint32_t slider = 0;
+    float x0 = 0.0f, x1 = 1.0f, vw = 1.0f;
+  } g_drag;
   bool g_polling = false;                   // in OnPadPoll: the focus is ours to move
   float g_last_u = -1.0f, g_last_v = -1.0f; // the cursor as last seen
   uint32_t g_moved = 0;                     // when it last moved (GetTickCount)
@@ -1764,6 +1785,10 @@ namespace ao2::menumouse
     bool left = GetAsyncKeyState(VK_LBUTTON) & 0x8000;
     bool left_pressed = left && !g_left;
     g_left = left;
+    if (!left || !menu)
+    {
+      g_drag = Drag{};
+    }
     if (!menu)
     {
       ao2::gpu::RendererSetMenuProbe(0, 0, 0, 0);
@@ -1810,6 +1835,14 @@ namespace ao2::menumouse
         g_last_v = cursor.v;
       }
       bool moving = g_moved && GetTickCount() - g_moved < kMoveWindow;
+      if (g_drag.slider)
+      {
+        // Held: the slider follows the cursor, wherever it is; no click,
+        // and the focus does not follow the cursor onto other items.
+        ao2::gfxmenu::DragSlider(base, g_drag.slider, (cursor.u * g_drag.vw - g_drag.x0) / (g_drag.x1 - g_drag.x0));
+        left_pressed = false;
+        moving = false;
+      }
       float x, y;
       const Widget *hit = Hit(widgets, cursor, x, y);
       if (test)
@@ -1848,6 +1881,18 @@ namespace ao2::menumouse
       if (hit && left_pressed && exit && hit->object == exit)
       {
         Quit();
+      }
+      else if (hit && left_pressed && hit->kind == Kind::kValue && !hit->slab &&
+               ao2::gfxmenu::DragSlider(base, hit->object,
+                                        (x - (hit->x0 + 40.0f)) / std::max(1.0f, hit->x1 - hit->x0 - 80.0f)))
+      {
+        // Its bar is its bounds (the 40 added either side for option buttons' arrows taken off).
+        g_drag = Drag{hit->object, hit->x0 + 40.0f, std::max(hit->x0 + 41.0f, hit->x1 - 40.0f), hit->vw};
+        Logf("drag: %s\n", ao2::ue3::ObjectName(base, hit->object).c_str());
+        if (FocusedWidget(base, widgets) != hit->object)
+        {
+          WalkTo(hit->object, 0);
+        }
       }
       else if (hit && left_pressed)
       {

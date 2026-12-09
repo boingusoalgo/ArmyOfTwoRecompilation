@@ -49,6 +49,11 @@ namespace ao2::gfxmenu
   // that acts as a plain button (A opens the Graphics page).
   bool IsOpenButton(const uint8_t *base, uint32_t widget);
 
+  // The menus' mouse drags `widget`, a slider, to `fraction` of its width
+  // (0..1): true when it is the Graphics page's HUD scale, which takes it.
+  // Game thread.
+  bool DragSlider(uint8_t *base, uint32_t widget, float fraction);
+
   // Every pad poll (XInputGetState) of `user`, after the menus' mouse: true
   // when the page takes the input and the state was emptied. Game thread.
   bool OnPadPoll(PPCContext &ctx, uint8_t *base, uint32_t user, uint32_t state);

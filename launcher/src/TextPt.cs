@@ -183,11 +183,17 @@ namespace AO2Launcher
             p("Depth of field", "Profundidade de campo");
             p("Objects far behind the point you aim at go out of focus; the focus follows the crosshair.",
               "O que está muito atrás do ponto que você mira sai de foco; o foco acompanha a mira.");
+            p("HUD scale", "Tamanho do HUD");
+            p("Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner. Menus keep their size.",
+              "Tamanho do HUD no jogo. 100% é o do jogo; menor mantém cada item no seu canto. Os menus não mudam.");
             p("Field of view", "Campo de visão");
             p("Field of view on foot. The game's default is 70°.", "A largura da visão a pé. A do jogo é 70°.");
             p("Aiming zoom", "Zoom ao mirar");
             p("How much aiming zooms in: 1 is the game's default, 0 is no zoom. Does not affect the sniper scope.",
               "Quanto mirar estreita a visão: 1 como no jogo, 0 nada. Não a luneta.");
+            p("Centre crosshair", "Mira centralizada");
+            p("Puts the hip-fire crosshair at the centre of the screen (the game's is a little above it); the shots follow it. Not in online co-op.",
+              "Põe a mira do quadril no centro da tela (a do jogo fica um pouco acima); os tiros a seguem. Não no cooperativo online.");
             p("Camera shake", "Tremor da câmera");
             p("Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged.",
               "Quanto a visão treme: 1 como no jogo, 0 nada. As balas vão para onde iam.");

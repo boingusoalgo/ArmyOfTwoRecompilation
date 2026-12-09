@@ -8311,6 +8311,17 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       f.readback_offset = offset + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
       f.probe_offset = offset;
     }
+    // Where the last present put the guest frame in the window (x, y, width, height, window width,
+    // height; the frame may reach past the window), for RendererPresentRect.
+    std::mutex g_present_rect_lock;
+    float g_present_rect[6] = {};
+
+    void SetPresentRect(float x, float y, float w, float h, float sw, float sh)
+    {
+      std::lock_guard<std::mutex> lock(g_present_rect_lock);
+      const float r[6] = {x, y, w, h, sw, sh};
+      std::memcpy(g_present_rect, r, sizeof(r));
+    }
   } // namespace
 
   // ------------------------------------------------------------ Draw
@@ -9690,6 +9701,13 @@ float4 ps(float4 p : SV_Position) : SV_Target {
     return true;
   }
 
+  bool RendererPresentRect(float rect[6])
+  {
+    std::lock_guard<std::mutex> lock(g_present_rect_lock);
+    std::memcpy(rect, g_present_rect, sizeof(g_present_rect));
+    return rect[2] > 0.0f && rect[3] > 0.0f;
+  }
+
   bool RendererSetResolutionScale(double scale)
   {
     if (!g_running.load(std::memory_order_relaxed))
@@ -9754,7 +9772,27 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       float sw = float(g.swapchain_width), sh = float(g.swapchain_height);
       float fit = width && height ? std::min(sw / float(width), sh / float(height)) : 0.0f;
       float vw = std::floor(float(width) * fit), vh = std::floor(float(height) * fit);
-      if (!source || vw < sw || vh < sh)
+      float vx = std::floor((sw - vw) * 0.5f), vy = std::floor((sh - vh) * 0.5f);
+      if (source && width && height)
+      {
+        // A frame a little larger than the window (the launcher's "native" render resolution, a
+        // quarter step at or above the window: 1264x528 x 2.75 = 3476x1452 on 3440x1440) is shown
+        // 1:1, centred, its edges cropped, instead of squeezed by about 1 % (which smears thin lines
+        // such as the crosshair unevenly). menu_mouse.cpp maps the cursor through the same rectangle.
+        float host_scale = float(source->scale4) * 0.25f;
+        float hw = float(width) * host_scale, hh = float(height) * host_scale;
+        constexpr float kMaxCrop = 1.03f;
+        if (hw == std::floor(hw) && hh == std::floor(hh) && hw >= vw && hh >= vh && hw <= vw * kMaxCrop &&
+            hh <= vh * kMaxCrop)
+        {
+          vw = hw;
+          vh = hh;
+          vx = std::floor((sw - vw) * 0.5f);
+          vy = std::floor((sh - vh) * 0.5f);
+        }
+      }
+      SetPresentRect(vx, vy, vw, vh, sw, sh);
+      if (!source || vx > 0.0f || vy > 0.0f || vx + vw < sw || vy + vh < sh)
       {
         g.list->ClearRenderTargetView(g.backbuffer_rtv[bb_index], black, 0, nullptr);
       }
@@ -9774,7 +9812,7 @@ float4 ps(float4 p : SV_Position) : SV_Target {
         sd.Texture2D.MipLevels = 1;
         g.device->CreateShaderResourceView(source->resource.Get(), &sd, cpu);
 
-        D3D12_VIEWPORT vp = {std::floor((sw - vw) * 0.5f), std::floor((sh - vh) * 0.5f), vw, vh, 0, 1};
+        D3D12_VIEWPORT vp = {vx, vy, vw, vh, 0, 1};
         D3D12_RECT sc = {0, 0, LONG(g.swapchain_width), LONG(g.swapchain_height)};
         // uv scale (the part of the host texture the frame takes), red/blue swap.
         float host_scale = float(source->scale4) * 0.25f;

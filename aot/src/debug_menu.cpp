@@ -120,6 +120,7 @@ REXCVAR_DECLARE(int32_t, ao2_fps_target);
 REXCVAR_DECLARE(double, ao2_fov);
 REXCVAR_DECLARE(double, ao2_fov_aim);
 REXCVAR_DECLARE(double, ao2_camera_shake);
+REXCVAR_DECLARE(double, ao2_ui_scale);
 REXCVAR_DECLARE(double, ao2_mouse_sensitivity);
 REXCVAR_DECLARE(double, ao2_mouse_zoom_sensitivity);
 REXCVAR_DECLARE(double, ao2_mouse_stick_sensitivity);
@@ -959,6 +960,8 @@ namespace
         {"Motion blur", "Blur from camera movement."},
         {"Depth of field", "Blurs objects that are out of focus."},
         {"Shadow resolution", "Sharper shadow edges at a GPU cost. Auto uses the game's default."},
+        {"HUD scale", "Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner."},
+        {"Centre crosshair", "Puts the hip-fire crosshair at the centre of the screen (the game's is a little above it); the shots follow it. Not in online co-op."},
         {"Field of view", "Field of view on foot. The game's default is 70\xC2\xB0."},
         {"Aiming zoom", "How much aiming zooms in: 1 is the game's default, 0 is no zoom. Does not affect the sniper scope."},
         {"Camera shake", "Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged."},
@@ -1859,6 +1862,27 @@ namespace
             continue;
           }
           std::string id = "setting" + std::to_string(i);
+          if (std::strcmp(ao2::gfxmenu::SettingLabel(i), "HUD scale") == 0)
+          {
+            // A slider, not its 21 choices: applied as it moves, saved once let go.
+            RowBase(x0, x1, y, id.c_str(), "HUD scale", Tr("HUD scale"), nullptr, a, live);
+            double hud = std::clamp(REXCVAR_GET(ao2_ui_scale), 0.5, 1.5);
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.0f%%", hud * 100.0);
+            if (RowSliderControl(x0, x1, y, id.c_str(), hud, 0.5, 1.5, text, a, live))
+            {
+              REXCVAR_SET(ao2_ui_scale, Hundredths(hud));
+              hud_scale_dirty_ = true;
+            }
+            if (hud_scale_dirty_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !g_pad_lr_held)
+            {
+              hud_scale_dirty_ = false;
+              std::snprintf(text, sizeof(text), "%g", REXCVAR_GET(ao2_ui_scale));
+              ao2::gfxmenu::SaveValue("ao2_ui_scale", text, "hardware.toml", "ui_scale");
+            }
+            y += row_h;
+            continue;
+          }
           bool restart = ao2::gfxmenu::WaitsForRestart(i);
           RowBase(x0, x1, y, id.c_str(), ao2::gfxmenu::SettingLabel(i), Tr(ao2::gfxmenu::SettingLabel(i)),
                   restart ? Tr("After restart") : nullptr, a, live);
@@ -3118,6 +3142,7 @@ namespace
     float content_alpha_ = 1.0f;       // the content's alpha this frame
     double menu_scale_ = -1.0;         // the menu scale's slider while held, -1: not moved
     std::set<const SliderRow *> slider_dirty_; // sliders moved and not yet saved
+    bool hud_scale_dirty_ = false;     // the HUD scale's slider moved and not yet saved
     bool bot_slider_dirty_[std::size(kBotSliders)] = {}; // the same for kBotSliders
     bool rule_custom_[std::size(kRuleRows)] = {};        // Custom picked (the value may still be a choice's)
     char rule_text_[std::size(kRuleRows)][16] = {};      // their fields' text

@@ -42,6 +42,10 @@ namespace ao2::gpu
   // Those coordinates (0 to 1 over the texture) from the last finished frame;
   // false when the texture of that size was not drawn at that pixel.
   bool RendererMenuProbe(uint32_t width, uint32_t height, float &u, float &v);
+  // Where the last present put the guest frame in the window: x, y, width, height (it may reach
+  // past the window: a frame a little larger is shown 1:1 and cropped), then the window's width
+  // and height. False before the first present. Any thread.
+  bool RendererPresentRect(float rect[6]);
   // Display gamma ramp for the following presents (Pm4Consumer::gamma_table/pwl).
   void RendererSetGammaRamp(const uint32_t table[256], const uint32_t pwl[128][3], uint32_t luta_control);
 

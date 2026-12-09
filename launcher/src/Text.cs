@@ -451,6 +451,13 @@ namespace AO2Launcher
               "Was weit hinter dem Zielpunkt liegt, wird unscharf; der Fokus folgt dem Fadenkreuz.",
               "Lo que queda muy por detrás del punto al que apuntas se desenfoca; el enfoque sigue a la mira.",
               "Ciò che sta molto dietro il punto mirato va fuori fuoco; la messa a fuoco segue il mirino.");
+            a("HUD scale", "Размер интерфейса", "Taille du HUD", "HUD-Größe", "Tamaño del HUD", "Dimensione HUD");
+            a("Size of the in-game HUD. 100% is the game's; smaller keeps every item in its corner. Menus keep their size.",
+              "Размер интерфейса в игре. 100% — как в оригинале; при меньшем элементы остаются в своих углах. Меню не меняются.",
+              "Taille du HUD en jeu. 100% est celle du jeu ; plus petit garde chaque élément dans son coin. Les menus ne changent pas.",
+              "Größe des HUD im Spiel. 100% ist die des Spiels; kleiner hält jedes Element in seiner Ecke. Menüs bleiben gleich.",
+              "Tamaño del HUD en el juego. 100% es el del juego; más pequeño mantiene cada elemento en su esquina. Los menús no cambian.",
+              "Dimensione dell'HUD in gioco. 100% è quella del gioco; più piccola tiene ogni elemento nel suo angolo. I menu non cambiano.");
             a("Field of view", "Поле зрения", "Champ de vision", "Sichtfeld", "Campo de visión", "Campo visivo");
             a("Field of view on foot. The game's default is 70°.", "Поле зрения пешком. В оригинале 70°.",
               "La largeur de la vue à pied. Celle du jeu : 70°.", "Wie weit die Sicht zu Fuß ist. Im Spiel 70°.",
@@ -462,6 +469,13 @@ namespace AO2Launcher
               "Wie stark Zielen die Sicht verengt: 1 wie im Spiel, 0 gar nicht. Nicht das Zielfernrohr.",
               "Cuánto estrecha la vista apuntar: 1 como en el juego, 0 nada. No la mira telescópica.",
               "Quanto mirare restringe la visuale: 1 come nel gioco, 0 per niente. Non il mirino.");
+            a("Centre crosshair", "Прицел в центре", "Réticule centré", "Fadenkreuz mittig", "Mira centrada", "Mirino centrato");
+            a("Puts the hip-fire crosshair at the centre of the screen (the game's is a little above it); the shots follow it. Not in online co-op.",
+              "Ставит прицел от бедра в центр экрана (в игре он чуть выше); выстрелы идут туда же. Не в сетевом кооперативе.",
+              "Place le réticule de tir à la hanche au centre de l'écran (celui du jeu est un peu au-dessus) ; les tirs le suivent. Pas en coop en ligne.",
+              "Setzt das Fadenkreuz aus der Hüfte in die Bildmitte (im Spiel etwas darüber); die Schüsse folgen ihm. Nicht im Online-Koop.",
+              "Pone la mira de cadera en el centro de la pantalla (la del juego está un poco más arriba); los disparos la siguen. No en cooperativo en línea.",
+              "Mette il mirino dal fianco al centro dello schermo (quello del gioco è un po' più in alto); i colpi lo seguono. Non nella cooperativa online.");
             a("Camera shake", "Тряска камеры", "Tremblement de la caméra", "Kamerawackeln", "Temblor de cámara", "Tremolio della telecamera");
             a("Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged.",
               "Сила тряски камеры: 1 как в игре, 0 без тряски. Разброс пуль не меняется.",

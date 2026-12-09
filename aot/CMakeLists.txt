@@ -91,6 +91,7 @@ set(ARMYOFTWORECOMP_SOURCES
     src/lobby_visibility.cpp
     src/game_browser.cpp
     src/split_hud.cpp
+    src/ui_scale.cpp
     src/versus_lobby.cpp
     src/versus_rules.cpp
     src/steam_net.cpp
