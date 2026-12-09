@@ -196,6 +196,11 @@ namespace AO2Launcher
               "4096 needs about 150 MB more video memory.",
               "Nitidez das bordas das sombras. Auto segue a resolução de renderização (o console tinha 768). " +
               "4096 precisa de cerca de 150 MB a mais de memória de vídeo.");
+            p("LOD distance", "Distância de detalhes");
+            p("How far away sharp textures and detailed characters are kept. 1× is the game's own; 2× keeps them twice as far. " +
+              "Higher values can make distant textures shimmer and cost a little GPU time.",
+              "Até que distância as texturas nítidas e os personagens detalhados são mantidos. 1× é a do jogo; 2× os mantém ao dobro. " +
+              "Valores altos podem fazer as texturas distantes cintilarem e custam um pouco de GPU.");
             p("LOW", "BAIXO");
             p("HIGH", "ALTO");
             p("Sharper textures at oblique angles (16×). Almost no performance cost.",

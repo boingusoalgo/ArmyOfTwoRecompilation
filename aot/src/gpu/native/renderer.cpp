@@ -85,6 +85,10 @@ REXCVAR_DEFINE_INT32(ao2_depth_of_field, 0, "GPU",
 REXCVAR_DEFINE_INT32(ao2_shadow_resolution, 0, "GPU",
                      "Shadow map resolution: 0 = as the render resolution, or 1024, 2048, 4096 (host pixels of the "
                      "game's shadow buffer)");
+REXCVAR_DEFINE_DOUBLE(ao2_lod_distance, 1.0, "GPU",
+                      "LOD distance: how much farther away (1 to 4 times) the detailed texture mips and character "
+                      "LODs are kept. Textures get a mip bias of -log2(value); skeletal meshes their LOD for a "
+                      "screen size this many times larger (not in online co-op, whose LOD is shared)");
 REXCVAR_DEFINE_INT32(ao2_post_debug, 0, "Debug",
                      "Post effects: 1 = show the ambient occlusion instead of the scene");
 REXCVAR_DECLARE(bool, ao2_native_gpu_vsync);
@@ -5327,6 +5331,12 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
     }
 
     // Sampler state of a binding: fetch constant with instruction overrides.
+    // ao2_lod_distance as a negative mip bias in quarter mips (bits 27-31 of a
+    // sampler key): each mip is used `d` times farther away, bias = -log2(d).
+    // Read between frames (RefreshLodDistance).
+    uint32_t g_lod_bias_quarters = 0;
+    uint32_t LodDistanceBias() { return g_lod_bias_quarters; }
+
     uint32_t SamplerKey(const xenos::xe_gpu_texture_fetch_t &f, const rex::graphics::ParsedTextureFetchInstruction &instr)
     {
       const auto &a = instr.attributes;
@@ -5345,7 +5355,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
       return uint32_t(f.clamp_x) | (uint32_t(f.clamp_y) << 3) | (uint32_t(f.clamp_z) << 6) | (mag << 9) |
              (min << 10) | ((mip & 3) << 11) | (aniso << 13) |
              (uint32_t(f.border_color == xenos::BorderColor::k_ABGR_White) << 16) |
-             ((uint32_t(f.lod_bias) & 0x3FF) << 17);
+             ((uint32_t(f.lod_bias) & 0x3FF) << 17) | (LodDistanceBias() << 27);
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE SamplerDescriptor(uint32_t key)
@@ -5377,7 +5387,7 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
         sd.AddressV = AddressMode(xenos::ClampMode((key >> 3) & 7));
         sd.AddressW = AddressMode(xenos::ClampMode((key >> 6) & 7));
         int32_t bias = int32_t(key << 5) >> 22; // signed 10 bits at 17
-        sd.MipLODBias = float(bias) / 32.0f;
+        sd.MipLODBias = float(bias) / 32.0f - float(key >> 27) / 4.0f;
         sd.MinLOD = 0.0f;
         sd.MaxLOD = base_map ? 0.0f : D3D12_FLOAT32_MAX;
         float border = ((key >> 16) & 1) ? 1.0f : 0.0f;
@@ -5402,6 +5412,24 @@ float4 ps(VO i) : SV_Target { return i.c * t.Sample(smp, i.uv); }
         FlushAndWait();
         g.sampler_tables.clear();
         g.samplers_used = 0;
+      }
+    }
+
+    // Between frames: a new ao2_lod_distance drops the cached samplers (the
+    // CPU heap has room for 1024 keys; old-bias ones would only fill it).
+    void RefreshLodDistance()
+    {
+      double d = REXCVAR_GET(ao2_lod_distance);
+      d = std::isfinite(d) ? std::clamp(d, 1.0, 4.0) : 1.0;
+      uint32_t quarters = std::min<uint32_t>(uint32_t(std::lround(std::log2(d) * 4.0)), 31);
+      if (quarters != g_lod_bias_quarters)
+      {
+        FlushAndWait();
+        g.sampler_tables.clear();
+        g.samplers_used = 0;
+        g.sampler_descriptors.clear();
+        g_lod_bias_quarters = quarters;
+        NativeLog("LOD distance %.2f: texture mip bias %.2f\n", d, -double(quarters) / 4.0);
       }
     }
 
@@ -9857,6 +9885,7 @@ float4 ps(float4 p : SV_Position) : SV_Target {
     g_post.waiting_color = nullptr;
     ApplyRequestedScale();
     ApplyShadowResolution();
+    RefreshLodDistance();
     if (CurrentPostSettings().Any())
     {
       InitPost(); // the post effects' pipelines are made before the scene needs them
