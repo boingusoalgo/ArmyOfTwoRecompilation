@@ -37,10 +37,17 @@ add_executable(texture_loader_test
 )
 target_link_libraries(texture_loader_test PRIVATE rex::runtime)
 
+add_executable(texture_pack_test
+    "${AO2}/tools/texture_pack_test.cpp"
+    "${AO2}/src/gpu/native/texture_loader.cpp"
+    "${AO2}/src/gpu/native/texture_pack_format.cpp"
+)
+target_link_libraries(texture_pack_test PRIVATE rex::runtime)
+
 add_executable(ao2_lobby_server "${AO2}/src/lobby_server_main.cpp" "${AO2}/src/ea_server.cpp")
 target_compile_definitions(ao2_lobby_server PRIVATE AO2_STANDALONE_SERVER)
 target_link_libraries(ao2_lobby_server PRIVATE ws2_32 iphlpapi)
 
 add_executable(invite_checks_test "${AO2}/tools/invite_checks_test.cpp")
 
-add_custom_target(ci_all DEPENDS xenos_hlsl_test texture_loader_test ao2_lobby_server invite_checks_test)
+add_custom_target(ci_all DEPENDS xenos_hlsl_test texture_loader_test texture_pack_test ao2_lobby_server invite_checks_test)

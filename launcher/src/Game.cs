@@ -250,6 +250,20 @@ namespace AO2Launcher
             a.Add("--ao2_fps_target=" + s.Int("fps"));
             a.Add("--ao2_fps_overlay=" + Math.Max(0, Math.Min(2, s.Int("fps_overlay"))));
             a.Add(Flag("ao2_anisotropic_16x", s.Bool("aniso")));
+            // Texture packs (TexturePacks.cs): a folder in 'texture_packs' next to the game's executable, or its
+            // 'textures' folder; dumps go to 'texture_dump' there.
+            string pack = s["texture_pack"];
+            bool packOn = !string.IsNullOrEmpty(pack) && pack != "0";
+            a.Add(Flag("ao2_texture_pack", packOn));
+            if (packOn)
+            {
+                a.Add("--ao2_texture_pack_dir=" + TexturePacks.DirArg(pack));
+                // 0: as shown, 1: preload into memory, 2: that and each level's textures in video memory.
+                int loading = s.Int("texture_preload");
+                a.Add(Flag("ao2_texture_pack_preload", loading >= 1));
+                a.Add(Flag("ao2_texture_pack_level_preload", loading >= 2));
+            }
+            a.Add(Flag("ao2_texture_dump", s.Bool("texture_dump")));
             a.Add(Flag("ao2_native_gpu_vsync", s.Bool("vsync")));
             string aa = s["aa"];
             a.Add("--ao2_anti_aliasing=" + (aa == "fxaa" || aa == "smaa" ? aa : "off"));

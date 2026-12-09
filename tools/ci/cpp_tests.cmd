@@ -46,6 +46,7 @@ copy /y "%BUILD%\sdk-out\rexruntime.dll" "%BUILD%\tests\bin\" >nul || exit /b 1
 
 "%BUILD%\tests\bin\invite_checks_test.exe" || exit /b 1
 "%BUILD%\tests\bin\texture_loader_test.exe" || exit /b 1
+"%BUILD%\tests\bin\texture_pack_test.exe" || exit /b 1
 rem Fails on a shader the translator cannot compile; tools\shaders holds the game's own microcode.
 "%BUILD%\tests\bin\xenos_hlsl_test.exe" "%ROOT%\tools\shaders" "%BUILD%\shaders_failed" --no-cache || exit /b 1
 if not exist "%BUILD%\tests\bin\ao2_lobby_server.exe" exit /b 1

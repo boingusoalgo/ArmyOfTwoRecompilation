@@ -155,6 +155,8 @@ set(ARMYOFTWORECOMP_SOURCES
     src/gpu/native/renderer.cpp
     src/gpu/native/overlay.cpp
     src/gpu/native/texture_loader.cpp
+    src/gpu/native/texture_pack.cpp
+    src/gpu/native/texture_pack_format.cpp
     src/gpu/xenos/register_file.cpp
     src/gpu/xenos/registers.cpp
     src/gpu/xenos/shader.cpp
@@ -259,6 +261,14 @@ if(WIN32)
         src/gpu/native/texture_loader.cpp
     )
     target_link_libraries(texture_loader_test PRIVATE rex::runtime)
+
+    # Texture pack fingerprints and DDS files (see tools/texture_pack_test.cpp).
+    add_executable(texture_pack_test
+        tools/texture_pack_test.cpp
+        src/gpu/native/texture_loader.cpp
+        src/gpu/native/texture_pack_format.cpp
+    )
+    target_link_libraries(texture_pack_test PRIVATE rex::runtime)
 
     # Reads the user's disc image and TU / DLC packages for the launcher's
     # install screen (see tools/ao2_install.cpp).
