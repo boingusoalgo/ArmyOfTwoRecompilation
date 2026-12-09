@@ -483,6 +483,20 @@ namespace AO2Launcher
               "4096 necesita unos 150 MB más de memoria de vídeo.",
               "Nitidezza dei bordi delle ombre. Auto segue la risoluzione di rendering (la console aveva 768). " +
               "4096 richiede circa 150 MB di memoria video in più.");
+            a("LOD distance", "Дальность детализации", "Distance des détails", "Detaildistanz",
+              "Distancia de detalle", "Distanza dei dettagli");
+            a("How far away sharp textures and detailed characters are kept. 1× is the game's own; 2× keeps them twice as far. " +
+              "Higher values can make distant textures shimmer and cost a little GPU time.",
+              "Как далеко сохраняются чёткие текстуры и детальные персонажи. 1× — как в игре; 2× — вдвое дальше. " +
+              "Большие значения могут вызвать мерцание далёких текстур и немного нагружают GPU.",
+              "Jusqu'à quelle distance les textures nettes et les personnages détaillés sont gardés. 1× est celle du jeu ; 2× les garde deux fois plus loin. " +
+              "Les valeurs élevées peuvent faire scintiller les textures lointaines et coûtent un peu de GPU.",
+              "Wie weit scharfe Texturen und detaillierte Figuren erhalten bleiben. 1× ist die des Spiels; 2× hält sie doppelt so weit. " +
+              "Höhere Werte können ferne Texturen flimmern lassen und kosten etwas GPU-Zeit.",
+              "Hasta qué distancia se mantienen las texturas nítidas y los personajes detallados. 1× es la del juego; 2× los mantiene al doble. " +
+              "Los valores altos pueden hacer parpadear las texturas lejanas y cuestan algo de GPU.",
+              "Fino a che distanza restano le texture nitide e i personaggi dettagliati. 1× è quella del gioco; 2× li tiene al doppio. " +
+              "Valori alti possono far tremolare le texture lontane e costano un po' di GPU.");
             a("LOW", "НИЗКО", "FAIBLE", "NIEDRIG", "BAJO", "BASSO");
             a("HIGH", "ВЫСОКО", "ÉLEVÉ", "HOCH", "ALTO", "ALTO");
             a("Sharper textures at oblique angles (16×). Almost no performance cost.",

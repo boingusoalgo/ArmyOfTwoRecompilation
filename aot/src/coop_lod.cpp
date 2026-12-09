@@ -88,6 +88,8 @@ REXCVAR_DEFINE_DOUBLE(ao2_coop_lod_scale, 2.0, "Online",
                       "Online co-op: screen scale of the shared pawn LOD (higher = full detail farther away; "
                       "0 = every pawn at full detail). Must be the same on both PCs");
 
+REXCVAR_DECLARE(double, ao2_lod_distance);
+
 namespace
 {
   constexpr uint32_t kEngine = 0x831EFCBC; // GEngine; +772 = GameViewportClient
@@ -589,6 +591,30 @@ extern "C" REX_FUNC(sub_828A4EF0)
     {
       StoreU32(base, component + kMinDesiredLod, 0);
       StoreU32(base, component + kLogicalLod, 0);
+    }
+  }
+  else if (double d = REXCVAR_GET(ao2_lod_distance); d > 1.0 && std::isfinite(d) && !ao2::coop::OnlineLockstep(base))
+  {
+    // LOD distance (single player, local co-op): the LODs again for the
+    // largest screen size over the views (+852, just written) times `d`, as
+    // if every mesh were `d` times nearer. The logical (animation) LOD of a
+    // mesh animated by a parent stays the parent's.
+    if (!g_skel_class)
+    {
+      g_skel_class = ao2::ue3::FindClass(base, "SkeletalMeshComponent");
+    }
+    uint32_t mesh = Plausible(component) ? LoadU32(base, component + kSkelMesh) : 0;
+    float size = LoadF32(base, component + kMaxFactor) * float(std::min(d, 4.0));
+    if (Plausible(mesh) && std::isfinite(size) && size > 0.0f && Valid(base, component, g_skel_class))
+    {
+      uint32_t render = PickLod(base, LoadU32(base, mesh + kRenderLodCount), LoadU32(base, mesh + kRenderLods), size);
+      StoreU32(base, component + kMinDesiredLod, std::min(render, LoadU32(base, component + kMinDesiredLod)));
+      if (!Plausible(LoadU32(base, component + kParentAnim)))
+      {
+        uint32_t logical =
+            PickLod(base, LoadU32(base, mesh + kLogicalLodCount), LoadU32(base, mesh + kLogicalLods), size);
+        StoreU32(base, component + kLogicalLod, std::min(logical, LoadU32(base, component + kLogicalLod)));
+      }
     }
   }
 }

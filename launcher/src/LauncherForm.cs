@@ -1691,6 +1691,13 @@ namespace AO2Launcher
                 },
                 new Row
                 {
+                    Kind = RowKind.Choice, Label = "LOD distance", Key = "lod_distance",
+                    Values = new[] { "1", "1.5", "2", "3", "4" }, Names = new[] { "1×", "1.5×", "2×", "3×", "4×" },
+                    Desc = "How far away sharp textures and detailed characters are kept. 1× is the game's own; 2× keeps them twice as far. " +
+                           "Higher values can make distant textures shimmer and cost a little GPU time."
+                },
+                new Row
+                {
                     Kind = RowKind.Slider, Label = "Field of view", Key = "fov", Min = 40, Max = 130, Step = 1,
                     Format = v => v.ToString("0", CultureInfo.InvariantCulture) + "°",
                     Desc = "Field of view on foot. The game's default is 70°."

@@ -28,6 +28,7 @@ namespace AO2Launcher
             { "motion_blur", "0" },
             { "dof", "0" },
             { "shadow_res", "0" },
+            { "lod_distance", "1" },
             // Empty until moved here or in the game's F1 menu: no flag, the game's own settings count.
             { "fov", "" },
             { "fov_aim", "" },

@@ -806,6 +806,7 @@ namespace
   const std::pair<const char *, const char *> kEffectDefaults[] = {
       {"Anisotropic filtering", "Off"}, {"Anti-aliasing", "Off"}, {"Ambient occlusion", "Off"},
       {"Motion blur", "Off"},           {"Depth of field", "Off"}, {"Shadow resolution", "Auto"},
+      {"LOD distance", "1x"},
   };
 
   int SettingOf(const char *label)
@@ -959,6 +960,7 @@ namespace
         {"Motion blur", "Blur from camera movement."},
         {"Depth of field", "Blurs objects that are out of focus."},
         {"Shadow resolution", "Sharper shadow edges at a GPU cost. Auto uses the game's default."},
+        {"LOD distance", "Keeps sharper textures and detailed characters farther away. 1x is the game's default."},
         {"Field of view", "Field of view on foot. The game's default is 70\xC2\xB0."},
         {"Aiming zoom", "How much aiming zooms in: 1 is the game's default, 0 is no zoom. Does not affect the sniper scope."},
         {"Camera shake", "Camera shake strength: 1 is the game's default, 0 turns it off. Bullet spread is unchanged."},

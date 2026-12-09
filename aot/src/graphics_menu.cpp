@@ -31,7 +31,7 @@
 // show its settings; rows a section has none for are hidden. Most changes
 // apply at once (fullscreen, frame rate cap, vertical sync, FPS counter,
 // anisotropy, anti-aliasing, ambient occlusion, motion blur, depth of field,
-// shadow resolution: the renderer reads their cvars every frame). The render resolution waits for the page's
+// shadow resolution, LOD distance: the renderer reads their cvars every frame). The render resolution waits for the page's
 // Accept, which publishes every widget's value (SaveSubscriberValue): the
 // native renderer then switches at the end of a frame
 // (RendererSetResolutionScale; the cvar stays as the game started, the
@@ -324,6 +324,8 @@ namespace
          {{"Off", "0"}, {"On", "1"}}},
         {"Shadow resolution", nullptr, When::kNow, "ao2_shadow_resolution", "n", "shadow_res",
          {{"Auto", "0"}, {"1024", "1024"}, {"2048", "2048"}, {"4096", "4096"}}},
+        {"LOD distance", nullptr, When::kNow, "ao2_lod_distance", "n", "lod_distance",
+         {{"1x", "1"}, {"1.5x", "1.5"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}}},
     };
     return settings;
   }
@@ -339,7 +341,7 @@ namespace
   constexpr int kGraphicsRows = 7;
   constexpr int kGraphicsSections[2][kGraphicsRows] = {
       {0, 1, 2, 3, 4, 5, -1},
-      {6, 7, 8, 9, 10, 11, -1},
+      {6, 7, 8, 9, 10, 11, 12},
   };
 
   // --- The Controls page --------------------------------------------
