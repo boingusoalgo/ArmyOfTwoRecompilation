@@ -954,8 +954,8 @@ namespace
         {"Vertical sync", "Syncs frames to the monitor: no tearing, slightly more input lag."},
         {"FPS counter", "Shows the frame rate in the corner; Detailed adds GPU, CPU and memory stats."},
         {"Anisotropic filtering", "Sharper textures on surfaces seen at an angle."},
-        {"Anti-aliasing", "Smooths jagged edges. FXAA is the cheapest; SMAA 1x is sharper; T2x also blends two "
-                          "jittered frames; S2x adds the game's 2x MSAA; 4x is both."},
+        {"Anti-aliasing", "Smooths jagged edges. FXAA is the cheapest; SMAA 1x is sharper; S2x adds the game's 2x "
+                          "MSAA; 4x also blends two jittered frames."},
         {"SMAA quality", "How hard SMAA looks for edges. Higher catches more, including diagonals, at a small GPU cost."},
         {"Ambient occlusion", "Soft shadows in corners and under objects. GTAO looks best, SSAO costs least."},
         {"Motion blur", "Blur from camera movement."},

@@ -1663,11 +1663,11 @@ namespace AO2Launcher
                 new Row
                 {
                     Kind = RowKind.Choice, Label = "Anti-aliasing", Key = "aa",
-                    Values = new[] { "off", "fxaa", "smaa", "smaa_t2x", "smaa_s2x", "smaa_4x" },
-                    Names = new[] { "OFF", "FXAA", "SMAA 1×", "SMAA T2×", "SMAA S2×", "SMAA 4×" },
+                    Values = new[] { "off", "fxaa", "smaa", "smaa_s2x", "smaa_4x" },
+                    Names = new[] { "OFF", "FXAA", "SMAA 1×", "SMAA S2×", "SMAA 4×" },
                     Desc = "Smooths jagged edges, on top of the render resolution. FXAA is the fastest and slightly soft; " +
-                           "SMAA 1× is sharper. T2× also blends each frame with the previous one, drawn half a pixel apart; " +
-                           "S2× adds the game's own 2× MSAA; 4× is both and the heaviest."
+                           "SMAA 1× is sharper. S2× adds the game's own 2× MSAA; 4× also blends each frame with the previous one, " +
+                           "drawn half a pixel apart, and is the heaviest."
                 },
                 new Row
                 {

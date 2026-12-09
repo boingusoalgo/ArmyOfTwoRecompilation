@@ -27,7 +27,7 @@ namespace AO2Launcher
         const string FirewallRule = "Army of Two (recomp)";
         // ao2_game_language's values besides "auto".
         static readonly string[] Languages = { "en", "ru", "pt", "fr", "de", "es", "it" };
-        static readonly string[] AntiAliasing = { "off", "fxaa", "smaa", "smaa_t2x", "smaa_s2x", "smaa_4x" };
+        static readonly string[] AntiAliasing = { "off", "fxaa", "smaa", "smaa_s2x", "smaa_4x" };
 
         // The launcher's own folder first (the usual place: next to the game),
         // then the remembered path, then a few folders around the launcher.

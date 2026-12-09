@@ -81,8 +81,8 @@ REXCVAR_DECLARE(double, ao2_native_gpu_resolution_scale);
 REXCVAR_DEFINE_STRING(ao2_ambient_occlusion, "off", "GPU",
                       "Ambient occlusion added to the scene: off, ssao, hbao or gtao");
 REXCVAR_DEFINE_STRING(ao2_anti_aliasing, "off", "GPU",
-                      "Anti-aliasing of the scene: off, fxaa, smaa (SMAA 1x), smaa_t2x (temporal), smaa_s2x (the "
-                      "game's 2x MSAA + SMAA) or smaa_4x (both)");
+                      "Anti-aliasing of the scene: off, fxaa, smaa (SMAA 1x), smaa_s2x (the game's 2x MSAA + SMAA) "
+                      "or smaa_4x (S2x + temporal)");
 REXCVAR_DEFINE_STRING(ao2_smaa_quality, "high", "GPU", "SMAA quality preset: low, medium, high or ultra");
 REXCVAR_DEFINE_INT32(ao2_motion_blur, 0, "GPU", "Camera motion blur: 0 off, 1 low, 2 high");
 REXCVAR_DEFINE_INT32(ao2_depth_of_field, 0, "GPU",
@@ -7145,7 +7145,9 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       s.ao = front_end ? 0u : (ao == "ssao" ? 1u : ao == "hbao" ? 2u : ao == "gtao" ? 3u : 0u);
       bool smaa = aa == "smaa" || aa == "smaa_1x" || aa == "smaa_t2x" || aa == "smaa_s2x" || aa == "smaa_4x";
       s.aa = aa == "fxaa" ? 1u : smaa ? 2u : 0u;
-      s.temporal = aa == "smaa_t2x" || aa == "smaa_4x";
+      // T2x alone is no longer offered (it ghosted in the menus; an old
+      // "smaa_t2x" runs as 1x). 4x keeps its temporal part.
+      s.temporal = aa == "smaa_4x";
       s.msaa = aa == "smaa_s2x" || aa == "smaa_4x";
       std::string q = REXCVAR_GET(ao2_smaa_quality);
       std::transform(q.begin(), q.end(), q.begin(), [](unsigned char c) { return char(std::tolower(c)); });

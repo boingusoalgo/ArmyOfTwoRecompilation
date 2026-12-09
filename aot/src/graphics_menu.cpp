@@ -318,7 +318,6 @@ namespace
          {{"Off", "off"},
           {"FXAA", "fxaa"},
           {"SMAA 1x", "smaa"},
-          {"SMAA T2x", "smaa_t2x"},
           {"SMAA S2x", "smaa_s2x"},
           {"SMAA 4x", "smaa_4x"}}},
         {"Ambient occlusion", nullptr, When::kNow, "ao2_ambient_occlusion", "s", "ao",

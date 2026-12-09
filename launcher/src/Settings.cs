@@ -173,6 +173,11 @@ namespace AO2Launcher
             {
                 values["aa"] = "smaa_s2x";
             }
+            // SMAA T2x was dropped (it ghosted in the menus).
+            if (values.TryGetValue("aa", out aa) && aa == "smaa_t2x")
+            {
+                values["aa"] = "smaa";
+            }
         }
 
         // Takes in what the game wrote to the file since (see `stored`).

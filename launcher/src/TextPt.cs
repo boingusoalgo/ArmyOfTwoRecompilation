@@ -169,11 +169,11 @@ namespace AO2Launcher
             p("Anisotropic filtering", "Filtragem anisotrópica");
             p("Anti-aliasing", "Antisserrilhado");
             p("Smooths jagged edges, on top of the render resolution. FXAA is the fastest and slightly soft; " +
-              "SMAA 1× is sharper. T2× also blends each frame with the previous one, drawn half a pixel apart; " +
-              "S2× adds the game's own 2× MSAA; 4× is both and the heaviest.",
+              "SMAA 1× is sharper. S2× adds the game's own 2× MSAA; 4× also blends each frame with the previous one, " +
+              "drawn half a pixel apart, and is the heaviest.",
               "Suaviza as bordas serrilhadas, somado à resolução de renderização. O FXAA é o mais rápido e deixa a imagem um pouco macia; " +
-              "o SMAA 1× é mais nítido. O T2× também mistura cada quadro com o anterior, deslocado meio pixel; " +
-              "o S2× acrescenta o MSAA 2× do próprio jogo; o 4× faz os dois e é o mais pesado.");
+              "o SMAA 1× é mais nítido. O S2× acrescenta o MSAA 2× do próprio jogo; o 4× também mistura cada quadro com o " +
+              "anterior, deslocado meio pixel, e é o mais pesado.");
             p("SMAA quality", "Qualidade do SMAA");
             p("How thoroughly SMAA looks for edges. High and Ultra also find diagonal edges and round corners; " +
               "Ultra catches the faintest edges. Costs little either way.",
