@@ -539,13 +539,25 @@ namespace
     {
       return false;
     }
-    // The frame is letterboxed into the window (renderer.cpp, the present).
+    // The frame is letterboxed into the window, or shown 1:1 and cropped when a little larger
+    // (renderer.cpp, the present): the rectangle the last present used, scaled to this client
+    // area if the swap chain's size differs.
     float gw = float(ao2::aspect::GuestWidth()), gh = float(ao2::aspect::GuestHeight());
     float sw = float(r.right), sh = float(r.bottom);
-    float scale = std::min(sw / gw, sh / gh);
-    float vw = std::floor(gw * scale), vh = std::floor(gh * scale);
-    c.u = (float(p.x) - std::floor((sw - vw) * 0.5f)) / vw;
-    c.v = (float(p.y) - std::floor((sh - vh) * 0.5f)) / vh;
+    float rect[6];
+    if (ao2::gpu::RendererPresentRect(rect) && rect[4] > 0.0f && rect[5] > 0.0f)
+    {
+      float kx = sw / rect[4], ky = sh / rect[5];
+      c.u = (float(p.x) - rect[0] * kx) / (rect[2] * kx);
+      c.v = (float(p.y) - rect[1] * ky) / (rect[3] * ky);
+    }
+    else
+    {
+      float scale = std::min(sw / gw, sh / gh);
+      float vw = std::floor(gw * scale), vh = std::floor(gh * scale);
+      c.u = (float(p.x) - std::floor((sw - vw) * 0.5f)) / vw;
+      c.v = (float(p.y) - std::floor((sh - vh) * 0.5f)) / vh;
+    }
     c.aspect = gh / gw;
     return c.u >= 0.0f && c.u <= 1.0f && c.v >= 0.0f && c.v <= 1.0f;
   }
