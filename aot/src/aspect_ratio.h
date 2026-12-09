@@ -18,4 +18,9 @@ namespace ao2::aspect
   // Wider than 16:9: puts the widgets of UI scene `scene` laid out in fractions
   // of the viewport into its 16:9 middle (call for every scene on the stack).
   void FitUiScene(uint8_t *base, uint32_t scene);
+  // The game's own MSAA (its predicated tiling mode, read every frame): 2x
+  // (mode 1, two tiles) or none (mode 4, what game_patches.h sets at load).
+  // False while the game is between its BeginTiling and its resolve: call
+  // again later.
+  bool SetGameMsaa(bool on);
 } // namespace ao2::aspect

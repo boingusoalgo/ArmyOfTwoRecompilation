@@ -168,10 +168,19 @@ namespace AO2Launcher
               "e o atraso de entrada aumenta um pouco.");
             p("Anisotropic filtering", "Filtragem anisotrópica");
             p("Anti-aliasing", "Antisserrilhado");
-            p("Smooths jagged edges. FXAA is the fastest and slightly soft; SMAA is sharper. " +
-              "On top of the render resolution.",
-              "Suaviza as bordas serrilhadas. O FXAA é o mais rápido e deixa a imagem um pouco macia; o SMAA é mais nítido. " +
-              "Vem somado à resolução de renderização.");
+            p("Smooths jagged edges, on top of the render resolution. FXAA is the fastest and slightly soft; " +
+              "SMAA 1× is sharper. S2× adds the game's own 2× MSAA; 4× also blends each frame with the previous one, " +
+              "drawn half a pixel apart, and is the heaviest.",
+              "Suaviza as bordas serrilhadas, somado à resolução de renderização. O FXAA é o mais rápido e deixa a imagem um pouco macia; " +
+              "o SMAA 1× é mais nítido. O S2× acrescenta o MSAA 2× do próprio jogo; o 4× também mistura cada quadro com o " +
+              "anterior, deslocado meio pixel, e é o mais pesado.");
+            p("SMAA quality", "Qualidade do SMAA");
+            p("How thoroughly SMAA looks for edges. High and Ultra also find diagonal edges and round corners; " +
+              "Ultra catches the faintest edges. Costs little either way.",
+              "O quanto o SMAA procura bordas. Alto e Ultra também acham bordas diagonais e arredondam cantos; " +
+              "o Ultra pega as bordas mais fracas. Custa pouco de qualquer forma.");
+            p("MEDIUM", "MÉDIO");
+            p("ULTRA", "ULTRA");
             p("Ambient occlusion", "Oclusão de ambiente");
             p("Soft contact shadows in corners and where objects meet. SSAO is the lightest, HBAO is more defined, " +
               "GTAO is the most accurate and the heaviest.",

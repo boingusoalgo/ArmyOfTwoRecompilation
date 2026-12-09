@@ -63,6 +63,7 @@
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/ppc.h>
+#include <rex/runtime.h>
 
 REXCVAR_DEFINE_STRING(ao2_aspect_ratio, "auto", "GPU",
                       "Render aspect ratio: auto (the window's), or a ratio such as 16:9, 16:10, 21:9, 4:3, 1.6");
@@ -78,6 +79,14 @@ namespace
   constexpr uint32_t kTileCounts = 0x83187714;   // tiles per tiling mode
   constexpr uint32_t kTileRects = 0x82103118;    // D3DRECT[3] per tiling mode
   constexpr uint32_t kTilingModes = 5;
+  // The current tiling mode (re-read by BeginTiling sub_82AA2968 every view;
+  // the surfaces of all modes exist from the start, sub_82AA2668): 0 4xAA in
+  // 3 tiles, 1 and 2 2xAA in 2 tiles, 3 2xAA in 3, 4 no AA. Only the engine's
+  // TILINGMODE command writes it otherwise.
+  constexpr uint32_t kTilingMode = 0x831876D4;
+  constexpr uint32_t kTilingEnabled = 0x8318773C; // tiling at all
+  constexpr uint32_t kInsideTiling = 0x832094D4;  // between BeginTiling and the resolve
+  constexpr uint32_t kTiling2x = 1, kTilingNone = 4;
   constexpr uint32_t kRectsPerMode = 3;
   constexpr uint32_t kOriginalWidth = 1280, kOriginalHeight = 720;
 
@@ -237,6 +246,21 @@ namespace ao2::aspect
   void SetWindow(void *native_window_handle)
   {
     g_window = static_cast<HWND>(native_window_handle);
+  }
+  bool SetGameMsaa(bool on)
+  {
+    auto *rt = rex::Runtime::instance();
+    uint8_t *base = rt ? rt->virtual_membase() : nullptr;
+    if (!base || LoadU32(base, kTilingEnabled) == 0 || LoadU32(base, kInsideTiling) != 0)
+    {
+      return false;
+    }
+    rex::memory::PageAccess old_access{};
+    rex::memory::Protect(base + kTilingMode, 4, rex::memory::PageAccess::kReadWrite, &old_access);
+    StoreU32(base, kTilingMode, on ? kTiling2x : kTilingNone);
+    rex::memory::Protect(base + kTilingMode, 4, old_access, nullptr);
+    REXLOG_INFO("game MSAA {}", on ? "2x (tiling mode 1)" : "off (tiling mode 4)");
+    return true;
   }
   void *Window()
   {

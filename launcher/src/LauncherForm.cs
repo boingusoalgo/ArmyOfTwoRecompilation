@@ -1663,9 +1663,18 @@ namespace AO2Launcher
                 new Row
                 {
                     Kind = RowKind.Choice, Label = "Anti-aliasing", Key = "aa",
-                    Values = new[] { "off", "fxaa", "smaa" }, Names = new[] { "OFF", "FXAA", "SMAA" },
-                    Desc = "Smooths jagged edges. FXAA is the fastest and slightly soft; SMAA is sharper. " +
-                           "On top of the render resolution."
+                    Values = new[] { "off", "fxaa", "smaa", "smaa_s2x", "smaa_4x" },
+                    Names = new[] { "OFF", "FXAA", "SMAA 1×", "SMAA S2×", "SMAA 4×" },
+                    Desc = "Smooths jagged edges, on top of the render resolution. FXAA is the fastest and slightly soft; " +
+                           "SMAA 1× is sharper. S2× adds the game's own 2× MSAA; 4× also blends each frame with the previous one, " +
+                           "drawn half a pixel apart, and is the heaviest."
+                },
+                new Row
+                {
+                    Kind = RowKind.Choice, Label = "SMAA quality", Key = "smaa_quality",
+                    Values = new[] { "low", "medium", "high", "ultra" }, Names = new[] { "LOW", "MEDIUM", "HIGH", "ULTRA" },
+                    Desc = "How thoroughly SMAA looks for edges. High and Ultra also find diagonal edges and round corners; " +
+                           "Ultra catches the faintest edges. Costs little either way."
                 },
                 new Row
                 {

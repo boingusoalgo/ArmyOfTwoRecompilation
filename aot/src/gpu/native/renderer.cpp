@@ -50,6 +50,9 @@
 #include "hlsl_shared.h"
 #include "native_graphics_system.h"
 #include "post_effects.h"
+#include "smaa/AreaTex.h"
+#include "smaa/SearchTex.h"
+#include "smaa/smaa_source.h"
 #include "overlay.h"
 #include "../../perf_overlay.h"
 #include "pm4.h"
@@ -78,7 +81,9 @@ REXCVAR_DECLARE(double, ao2_native_gpu_resolution_scale);
 REXCVAR_DEFINE_STRING(ao2_ambient_occlusion, "off", "GPU",
                       "Ambient occlusion added to the scene: off, ssao, hbao or gtao");
 REXCVAR_DEFINE_STRING(ao2_anti_aliasing, "off", "GPU",
-                      "Post-process anti-aliasing of the scene: off, fxaa or smaa");
+                      "Anti-aliasing of the scene: off, fxaa, smaa (SMAA 1x), smaa_s2x (the game's 2x MSAA + SMAA) "
+                      "or smaa_4x (S2x + temporal)");
+REXCVAR_DEFINE_STRING(ao2_smaa_quality, "high", "GPU", "SMAA quality preset: low, medium, high or ultra");
 REXCVAR_DEFINE_INT32(ao2_motion_blur, 0, "GPU", "Camera motion blur: 0 off, 1 low, 2 high");
 REXCVAR_DEFINE_INT32(ao2_depth_of_field, 0, "GPU",
                      "Depth of field (what lies beyond the aim point blurs): 0 off, 1 on");
@@ -6996,16 +7001,23 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       kPassDof,
       kPassFxaa,
       kPassSmaaEdges,
-      kPassSmaaWeights,
+      kPassSmaaWeights, // + the quality preset (0 low .. 3 ultra)
+      kPassSmaaWeights1,
+      kPassSmaaWeights2,
+      kPassSmaaWeights3,
       kPassSmaaBlend,
       kPassDepthHalf,
+      kPassSmaaResolve,
       kPassCount,
     };
     const char *const kPassEntries[kPassCount] = {
-        "ps_linearize", "ps_linearize", "ps_ao",     "ps_ao_blur",    "ps_ao_apply",     "ps_motion_blur",
-        "ps_dof_focus", "ps_dof",       "ps_fxaa",   "ps_smaa_edges", "ps_smaa_weights", "ps_smaa_blend",
-        "ps_depth_half",
+        "ps_linearize",    "ps_linearize",    "ps_ao",           "ps_ao_blur",      "ps_ao_apply",
+        "ps_motion_blur",  "ps_dof_focus",    "ps_dof",          "ps_fxaa",         "ps_smaa_edges",
+        "ps_smaa_weights", "ps_smaa_weights", "ps_smaa_weights", "ps_smaa_weights", "ps_smaa_blend",
+        "ps_depth_half",   "ps_smaa_resolve",
     };
+    // The passes compiled from the reference SMAA (kSmaaPrelude + kSmaaSource + kSmaaPasses).
+    bool SmaaReferencePass(uint32_t pass) { return pass >= kPassSmaaWeights && pass <= kPassSmaaBlend; }
 
     // cbuffer PostConstants (post_effects.h).
     struct PostConstants
@@ -7033,9 +7045,12 @@ float4 ps(float4 p : SV_Position) : SV_Target {
     {
       uint32_t ao = 0;  // 0 off, 1 SSAO, 2 HBAO, 3 GTAO (the shader's i0.x)
       uint32_t aa = 0;  // 0 off, 1 FXAA, 2 SMAA
+      uint32_t smaa_quality = 2; // 0 low, 1 medium, 2 high, 3 ultra
+      bool temporal = false;     // SMAA T2x / 4x: jittered scene, temporal resolve
+      bool msaa = false;         // SMAA S2x / 4x: the game's own 2x MSAA
       int32_t motion_blur = 0, dof = 0;
       bool Any() const { return ao || aa || motion_blur > 0 || dof > 0; }
-      bool NeedsDepth() const { return ao || motion_blur > 0 || dof > 0; }
+      bool NeedsDepth() const { return ao || motion_blur > 0 || dof > 0 || temporal; }
     };
 
     struct Post
@@ -7058,6 +7073,15 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       bool ps_failed[kPassCount] = {};
       PostTexture depth, depth_half, ao[2], color[2], edges, weights, focus[2];
       uint32_t focus_index = 0;
+      // SMAA: the lookup textures (uploaded once), and T2x's own results of
+      // the last two frames (the previous one is blended into the current).
+      PostTexture area, search;
+      bool smaa_textures = false, smaa_textures_failed = false;
+      PostTexture history[2];
+      uint32_t history_index = 0;
+      uint64_t history_frame = UINT64_MAX; // frame history[history_index] was made in
+      uint64_t jitter_done_frame = UINT64_MAX; // stage 2 ran: no more jittered draws in this frame
+      int game_msaa = -1;                       // the game's MSAA as last set (SetGameMsaa)
       uint64_t focus_frame = UINT64_MAX; // frame the focus was last eased in
 
       PostSettings settings;
@@ -7119,12 +7143,26 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       const bool front_end = ao2::mouse::InFrontEnd();
       // Leave GPU headroom for presenting the front end's 3D scenes.
       s.ao = front_end ? 0u : (ao == "ssao" ? 1u : ao == "hbao" ? 2u : ao == "gtao" ? 3u : 0u);
-      s.aa = aa == "fxaa" ? 1u : aa == "smaa" ? 2u : 0u;
+      bool smaa = aa == "smaa" || aa == "smaa_1x" || aa == "smaa_t2x" || aa == "smaa_s2x" || aa == "smaa_4x";
+      s.aa = aa == "fxaa" ? 1u : smaa ? 2u : 0u;
+      // T2x alone is no longer offered (it ghosted in the menus; an old
+      // "smaa_t2x" runs as 1x). 4x keeps its temporal part.
+      s.temporal = aa == "smaa_4x";
+      s.msaa = aa == "smaa_s2x" || aa == "smaa_4x";
+      std::string q = REXCVAR_GET(ao2_smaa_quality);
+      std::transform(q.begin(), q.end(), q.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+      s.smaa_quality = q == "low" ? 0u : q == "medium" ? 1u : q == "ultra" ? 3u : 2u;
       // Never in the main menu and the lobby (the front end).
       s.motion_blur = front_end ? 0 : std::clamp(REXCVAR_GET(ao2_motion_blur), 0, 2);
       // Not in the front end either: its 3D scenes are posed close up and
       // their characters blurred (#50).
       s.dof = !front_end && REXCVAR_GET(ao2_depth_of_field) > 0 ? 1 : 0;
+      // SMAA S2x / 4x: the game's own 2x MSAA (its tiling mode; refused while
+      // the game is inside a tiled scene: tried again next frame).
+      if (g_post.game_msaa != int(s.msaa) && ao2::aspect::SetGameMsaa(s.msaa))
+      {
+        g_post.game_msaa = int(s.msaa);
+      }
       g_post.settings = s;
       return g_post.settings;
     }
@@ -7185,6 +7223,34 @@ float4 ps(float4 p : SV_Position) : SV_Target {
         c.count = 1;
         c.depth = ds;
       }
+    }
+
+    // SMAA T2x / 4x: the scene's draws (depth tested, over the whole picture,
+    // before this frame's stage 2) are moved by a quarter of a host pixel, one
+    // way in even frames and back in odd ones - the reference's camera jitter
+    // (0.25, -0.25) / (-0.25, 0.25) with y up, here x right and y down. Stage
+    // 2 then takes each frame's SMAA with that jitter's subsample indices and
+    // blends it with the previous frame's. The viewport moves, not the
+    // projection: the guest's constants (and the camera taken from them) stay
+    // as they are.
+    void TemporalJitter(const RenderTarget *ds, const D3D12_VIEWPORT &viewport, reg::RB_DEPTHCONTROL depth_control,
+                        uint32_t scale4, D3D12_VIEWPORT &host)
+    {
+      const PostSettings &s = CurrentPostSettings();
+      if (!s.temporal || s.aa != 2 || !ds || !depth_control.z_enable || scale4 != g.scale4 ||
+          g_post.jitter_done_frame == g.frame_number)
+      {
+        return;
+      }
+      float gw = float(ao2::aspect::GuestWidth()), gh = float(ao2::aspect::GuestHeight());
+      if (viewport.TopLeftX > 0.0f || viewport.TopLeftY > 0.0f || viewport.Width < gw * 0.9f ||
+          viewport.Height < gh * 0.9f)
+      {
+        return;
+      }
+      float d = (g.frame_number & 1) ? -0.25f : 0.25f;
+      host.TopLeftX += d;
+      host.TopLeftY += d;
     }
 
     // 4x4 inverse (row-major), false when singular.
@@ -7371,10 +7437,21 @@ float4 ps(float4 p : SV_Position) : SV_Target {
         return nullptr;
       }
       D3D_SHADER_MACRO macros[] = {{"DEPTH_MS", "1"}, {nullptr, nullptr}};
+      const D3D_SHADER_MACRO *defines = pass == kPassLinearizeMs ? macros : macros + 1;
+      std::string source = kPostShader;
+      if (SmaaReferencePass(pass))
+      {
+        // The reference SMAA, with the quality preset of its weights pass.
+        static const char *const kPresets[4] = {"SMAA_PRESET_LOW", "SMAA_PRESET_MEDIUM", "SMAA_PRESET_HIGH",
+                                                "SMAA_PRESET_ULTRA"};
+        uint32_t preset = pass >= kPassSmaaWeights && pass <= kPassSmaaWeights3 ? pass - kPassSmaaWeights : 2u;
+        macros[0] = {kPresets[preset], "1"};
+        defines = macros;
+        source = std::string(kSmaaPrelude) + kSmaaSource + kSmaaPasses;
+      }
       ComPtr<ID3DBlob> code, errors;
       auto start = std::chrono::steady_clock::now();
-      if (FAILED(D3DCompile(kPostShader, std::strlen(kPostShader), nullptr,
-                            pass == kPassLinearizeMs ? macros : macros + 1, nullptr, kPassEntries[pass], "ps_5_1",
+      if (FAILED(D3DCompile(source.data(), source.size(), nullptr, defines, nullptr, kPassEntries[pass], "ps_5_1",
                             D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
       {
         NativeLog("post effects: %s failed: %s\n", kPassEntries[pass],
@@ -7499,8 +7576,12 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       case kPassDof: return s.dof > 0;
       case kPassFxaa: return s.aa == 1;
       case kPassSmaaEdges:
-      case kPassSmaaWeights:
       case kPassSmaaBlend: return s.aa == 2;
+      case kPassSmaaWeights:
+      case kPassSmaaWeights1:
+      case kPassSmaaWeights2:
+      case kPassSmaaWeights3: return s.aa == 2 && pass - kPassSmaaWeights == s.smaa_quality;
+      case kPassSmaaResolve: return s.aa == 2 && s.temporal;
       default: return false;
       }
     }
@@ -7569,8 +7650,12 @@ float4 ps(float4 p : SV_Position) : SV_Target {
           {kPassFxaa, DXGI_FORMAT_R16G16B16A16_FLOAT, 0},
           {kPassSmaaEdges, DXGI_FORMAT_R8G8_UNORM, 0},
           {kPassSmaaWeights, DXGI_FORMAT_R8G8B8A8_UNORM, 0},
+          {kPassSmaaWeights1, DXGI_FORMAT_R8G8B8A8_UNORM, 0},
+          {kPassSmaaWeights2, DXGI_FORMAT_R8G8B8A8_UNORM, 0},
+          {kPassSmaaWeights3, DXGI_FORMAT_R8G8B8A8_UNORM, 0},
           {kPassSmaaBlend, DXGI_FORMAT_R16G16B16A16_FLOAT, 0},
           {kPassDepthHalf, DXGI_FORMAT_R32_FLOAT, 0},
+          {kPassSmaaResolve, DXGI_FORMAT_R16G16B16A16_FLOAT, 0},
       };
       const PostSettings &s = CurrentPostSettings();
       for (bool used : {true, false})
@@ -7643,6 +7728,77 @@ float4 ps(float4 p : SV_Position) : SV_Target {
       t.height = height;
       t.format = format;
       return true;
+    }
+
+    // A texture with fixed contents (`bytes`, rows of width * texel_bytes),
+    // copied in through this frame's upload buffer.
+    bool UploadPostTexture(PostTexture &t, uint32_t width, uint32_t height, DXGI_FORMAT format,
+                           uint32_t texel_bytes, const uint8_t *bytes)
+    {
+      D3D12_RESOURCE_DESC td = {};
+      td.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+      td.Width = width;
+      td.Height = height;
+      td.DepthOrArraySize = 1;
+      td.MipLevels = 1;
+      td.SampleDesc.Count = 1;
+      td.Format = format;
+      D3D12_HEAP_PROPERTIES hp = {D3D12_HEAP_TYPE_DEFAULT};
+      t = {};
+      t.state = D3D12_RESOURCE_STATE_COPY_DEST;
+      ++g.resources_created;
+      if (FAILED(g.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, t.state, nullptr,
+                                                   IID_PPV_ARGS(&t.resource))))
+      {
+        t = {};
+        return false;
+      }
+      D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp = {};
+      UINT rows = 0;
+      UINT64 row_bytes = 0, total = 0;
+      g.device->GetCopyableFootprints(&td, 0, 1, 0, &fp, &rows, &row_bytes, &total);
+      void *mapped = nullptr;
+      D3D12_GPU_VIRTUAL_ADDRESS gpu = Upload(nullptr, total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &mapped);
+      if (!gpu)
+      {
+        t = {};
+        return false;
+      }
+      for (uint32_t y = 0; y < height; ++y)
+      {
+        std::memcpy(static_cast<uint8_t *>(mapped) + fp.Offset + size_t(y) * fp.Footprint.RowPitch,
+                    bytes + size_t(y) * width * texel_bytes, size_t(width) * texel_bytes);
+      }
+      fp.Offset += gpu - CurrentFrame().upload->GetGPUVirtualAddress();
+      D3D12_TEXTURE_COPY_LOCATION dl = {t.resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+      D3D12_TEXTURE_COPY_LOCATION sl = {CurrentFrame().upload.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+      sl.PlacedFootprint = fp;
+      GpuMark(kGpuUpload);
+      g.list->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
+      Transition(t.resource.Get(), t.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+      t.width = width;
+      t.height = height;
+      t.format = format;
+      return true;
+    }
+
+    // SMAA's area and search textures (smaa/AreaTex.h, smaa/SearchTex.h), once.
+    bool EnsureSmaaTextures()
+    {
+      if (g_post.smaa_textures || g_post.smaa_textures_failed)
+      {
+        return g_post.smaa_textures;
+      }
+      g_post.smaa_textures =
+          UploadPostTexture(g_post.area, AREATEX_WIDTH, AREATEX_HEIGHT, DXGI_FORMAT_R8G8_UNORM, 2, areaTexBytes) &&
+          UploadPostTexture(g_post.search, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, DXGI_FORMAT_R8_UNORM, 1,
+                            searchTexBytes);
+      if (!g_post.smaa_textures)
+      {
+        g_post.smaa_textures_failed = true;
+        NativeLog("post effects: SMAA lookup textures failed\n");
+      }
+      return g_post.smaa_textures;
     }
 
     struct PostInput
@@ -7930,6 +8086,7 @@ float4 ps(float4 p : SV_Position) : SV_Target {
         return; // drawn back into the scene: not the last resolve yet
       }
       g_post.pending = false;
+      g_post.jitter_done_frame = g.frame_number;
       const PostSettings &s = CurrentPostSettings();
       uint32_t width = g_post.width, height = g_post.height;
       PostConstants c = {};
@@ -8018,14 +8175,55 @@ float4 ps(float4 p : SV_Position) : SV_Target {
         c.p0[2] = 0.75f;
         run(kPassFxaa, {});
       }
-      else if (s.aa == 2 && EnsurePostTexture(g_post.edges, width, height, DXGI_FORMAT_R8G8_UNORM) &&
+      else if (s.aa == 2 && EnsureSmaaTextures() &&
+               EnsurePostTexture(g_post.edges, width, height, DXGI_FORMAT_R8G8_UNORM) &&
                EnsurePostTexture(g_post.weights, width, height, DXGI_FORMAT_R8G8B8A8_UNORM))
       {
-        c.p0[0] = 0.07f;
-        if (PostDraw(kPassSmaaEdges, g_post.edges, 0, {In(g_post.color[cur])}, c) &&
-            PostDraw(kPassSmaaWeights, g_post.weights, 0, {In(g_post.edges)}, c))
+        // The presets' edge thresholds (low, medium, high, ultra), for the
+        // perceptual luma of the HDR scene (Luma in post_effects.h).
+        static const float kThreshold[4] = {0.15f, 0.1f, 0.1f, 0.05f};
+        bool temporal = s.temporal && EnsurePostTexture(g_post.history[0], width, height, DXGI_FORMAT_R16G16B16A16_FLOAT) &&
+                        EnsurePostTexture(g_post.history[1], width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        c.p0[0] = kThreshold[s.smaa_quality];
+        c.p0[1] = c.p0[2] = c.p0[3] = 0.0f;
+        if (PostDraw(kPassSmaaEdges, g_post.edges, 0, {In(g_post.color[cur])}, c))
         {
-          run(kPassSmaaBlend, {In(g_post.weights)});
+          // Subsample indices: those of this frame's jitter (TemporalJitter), 0 for 1x.
+          uint32_t parity = uint32_t(g.frame_number & 1);
+          c.p0[0] = c.p0[1] = c.p0[2] = temporal ? float(1 + parity) : 0.0f;
+          c.p0[3] = 0.0f;
+          auto weights_pass = PostPass(kPassSmaaWeights + s.smaa_quality);
+          if (PostDraw(weights_pass, g_post.weights, 0, {In(g_post.edges), In(g_post.area), In(g_post.search)}, c))
+          {
+            if (!temporal)
+            {
+              run(kPassSmaaBlend, {In(g_post.weights)});
+            }
+            else
+            {
+              // This frame's result goes to the history; the previous frame's
+              // is blended into it on the way to the scene.
+              uint32_t next = g_post.history_index ^ 1;
+              PostTexture &now = g_post.history[next], &before = g_post.history[g_post.history_index];
+              if (PostDraw(kPassSmaaBlend, now, 0, {In(g_post.color[cur]), In(g_post.weights)}, c))
+              {
+                bool continuous = g_post.history_frame + 1 == g.frame_number && (!camera || g_post.has_prev);
+                c.p0[0] = continuous ? 0.5f : 0.0f;
+                c.p0[1] = 1.0f / (40.0f * scale); // no history past 40 pixels (at 1x) of motion
+                c.i0[0] = camera ? 1u : 0u;
+                PostTexture &to = g_post.color[cur ^ 1];
+                bool ok = camera ? PostDraw(kPassSmaaResolve, to, 0, {In(now), In(before), In(g_post.depth)}, c)
+                                 : PostDraw(kPassSmaaResolve, to, 0, {In(now), In(before)}, c);
+                if (ok)
+                {
+                  cur ^= 1;
+                  ++passes;
+                }
+                g_post.history_index = next;
+                g_post.history_frame = g.frame_number;
+              }
+            }
+          }
         }
       }
       // color[0] is a copy as well: an even number of passes ends there.
@@ -8754,6 +8952,7 @@ float4 ps(float4 p : SV_Position) : SV_Target {
     host_viewport.TopLeftY *= host_scale;
     host_viewport.Width *= host_scale;
     host_viewport.Height *= host_scale;
+    TemporalJitter(ds, vp.viewport, depth_control, scale4, host_viewport);
     D3D12_RECT host_scissor = ScaleRect(vp.scissor, scale4);
     if (fresh || std::memcmp(&b.viewport, &host_viewport, sizeof(b.viewport)))
     {
