@@ -24,6 +24,7 @@ namespace AO2Launcher
             { "fps_overlay", "0" },
             { "aniso", "0" },
             { "aa", "off" },
+            { "smaa_quality", "high" },
             { "ao", "off" },
             { "motion_blur", "0" },
             { "dof", "0" },
@@ -166,11 +167,11 @@ namespace AO2Launcher
         void Load()
         {
             Reload();
-            // The game's MSAA is no longer offered.
+            // The game's MSAA alone is no longer offered: it comes with SMAA (S2x).
             string aa;
             if (values.TryGetValue("aa", out aa) && aa == "msaa")
             {
-                values["aa"] = "off";
+                values["aa"] = "smaa_s2x";
             }
         }
 

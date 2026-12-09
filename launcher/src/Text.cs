@@ -406,18 +406,39 @@ namespace AO2Launcher
             a("Anisotropic filtering", "Анизотропная фильтрация", "Filtrage anisotrope", "Anisotrope Filterung",
               "Filtrado anisotrópico", "Filtro anisotropico");
             a("Anti-aliasing", "Сглаживание", "Anticrénelage", "Kantenglättung", "Antialiasing", "Antialiasing");
-            a("Smooths jagged edges. FXAA is the fastest and slightly soft; SMAA is sharper. " +
-              "On top of the render resolution.",
-              "Сглаживает «лесенки» на краях. FXAA самое быстрое и чуть размывает; SMAA чётче. " +
-              "Работает поверх разрешения рендера.",
-              "Lisse les bords crénelés. FXAA est le plus rapide et un peu flou ; SMAA est plus net. " +
-              "S'ajoute à la résolution de rendu.",
-              "Glättet gezackte Kanten. FXAA ist am schnellsten und leicht weich; SMAA ist schärfer. " +
-              "Zusätzlich zur Renderauflösung.",
-              "Suaviza los bordes dentados. FXAA es el más rápido y algo suave; SMAA es más nítido. " +
-              "Se suma a la resolución de renderizado.",
-              "Ammorbidisce i bordi seghettati. FXAA è il più veloce e un po' morbido; SMAA è più nitido. " +
-              "Si aggiunge alla risoluzione di rendering.");
+            a("Smooths jagged edges, on top of the render resolution. FXAA is the fastest and slightly soft; " +
+              "SMAA 1× is sharper. T2× also blends each frame with the previous one, drawn half a pixel apart; " +
+              "S2× adds the game's own 2× MSAA; 4× is both and the heaviest.",
+              "Сглаживает «лесенки» на краях, поверх разрешения рендера. FXAA самое быстрое и чуть размывает; " +
+              "SMAA 1× чётче. T2× ещё смешивает каждый кадр с предыдущим, сдвинутым на полпикселя; " +
+              "S2× добавляет собственный 2× MSAA игры; 4× — и то, и другое, самое тяжёлое.",
+              "Lisse les bords crénelés, en plus de la résolution de rendu. FXAA est le plus rapide et un peu flou ; " +
+              "SMAA 1× est plus net. T2× mélange aussi chaque image avec la précédente, décalée d'un demi-pixel ; " +
+              "S2× ajoute le MSAA 2× du jeu ; 4× fait les deux et est le plus lourd.",
+              "Glättet gezackte Kanten, zusätzlich zur Renderauflösung. FXAA ist am schnellsten und leicht weich; " +
+              "SMAA 1× ist schärfer. T2× mischt außerdem jedes Bild mit dem vorigen, um einen halben Pixel versetzt; " +
+              "S2× nimmt das eigene 2×-MSAA des Spiels dazu; 4× ist beides und am schwersten.",
+              "Suaviza los bordes dentados, sobre la resolución de renderizado. FXAA es el más rápido y algo suave; " +
+              "SMAA 1× es más nítido. T2× además mezcla cada fotograma con el anterior, desplazado medio píxel; " +
+              "S2× añade el MSAA 2× propio del juego; 4× hace ambos y es el más pesado.",
+              "Ammorbidisce i bordi seghettati, oltre alla risoluzione di rendering. FXAA è il più veloce e un po' morbido; " +
+              "SMAA 1× è più nitido. T2× fonde anche ogni fotogramma con il precedente, spostato di mezzo pixel; " +
+              "S2× aggiunge l'MSAA 2× del gioco; 4× fa entrambi ed è il più pesante.");
+            a("SMAA quality", "Качество SMAA", "Qualité SMAA", "SMAA-Qualität", "Calidad de SMAA", "Qualità SMAA");
+            a("How thoroughly SMAA looks for edges. High and Ultra also find diagonal edges and round corners; " +
+              "Ultra catches the faintest edges. Costs little either way.",
+              "Насколько тщательно SMAA ищет края. «Высоко» и «Ультра» находят и диагональные края и скругляют углы; " +
+              "«Ультра» ловит самые слабые края. В любом случае стоит немного.",
+              "Le soin avec lequel SMAA cherche les bords. Élevé et Ultra trouvent aussi les bords en diagonale et arrondissent les coins ; " +
+              "Ultra attrape les bords les plus faibles. Coûte peu dans tous les cas.",
+              "Wie gründlich SMAA nach Kanten sucht. Hoch und Ultra finden auch diagonale Kanten und runden Ecken; " +
+              "Ultra erfasst die schwächsten Kanten. Kostet so oder so wenig.",
+              "Lo a fondo que SMAA busca bordes. Alto y Ultra también encuentran bordes diagonales y redondean esquinas; " +
+              "Ultra capta los bordes más débiles. Cuesta poco en cualquier caso.",
+              "Quanto a fondo SMAA cerca i bordi. Alto e Ultra trovano anche i bordi diagonali e arrotondano gli angoli; " +
+              "Ultra coglie i bordi più deboli. Costa poco in ogni caso.");
+            a("MEDIUM", "СРЕДНЕ", "MOYEN", "MITTEL", "MEDIO", "MEDIO");
+            a("ULTRA", "УЛЬТРА", "ULTRA", "ULTRA", "ULTRA", "ULTRA");
             a("Ambient occlusion", "Затенение окружения (AO)", "Occlusion ambiante", "Umgebungsverdeckung",
               "Oclusión ambiental", "Occlusione ambientale");
             a("Soft contact shadows in corners and where objects meet. SSAO is the lightest, HBAO is more defined, " +

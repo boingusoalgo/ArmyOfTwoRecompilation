@@ -1,6 +1,6 @@
 // post_effects.h - Shaders of the renderer's own post effects (renderer.cpp,
 // "Post effects"): ambient occlusion (SSAO, HBAO, GTAO), motion blur, depth of
-// field, FXAA and a morphological anti-aliasing in the manner of SMAA 1x.
+// field, FXAA and SMAA (1x, T2x, S2x, 4x).
 //
 // They work on the game's HDR scene texture (the resolve of the scene before
 // its own post processing) and on the scene depth. Positions are rebuilt in
@@ -453,15 +453,17 @@ float4 ps_fxaa(VO i) : SV_Target {
   return t0.SampleLevel(linear_clamp, final_uv, 0);
 }
 
-// ---------------------------------------------------------------- SMAA-style morphological AA
-// 1. Edges (luma, with local contrast adaptation): r = with the left
-//    neighbour, g = with the one above.
-// 2. Blending weights: each edge run is followed to its ends (and the edges
-//    crossing it there); the silhouette is rebuilt as lines from the ends'
-//    crossings to the run's middle (the L, Z and U shapes) and each pixel
-//    along the run takes the area of it on its side. r: this pixel takes the
-//    one above, g: the one above takes this one, b / a: the same for left.
-// 3. Blending with the neighbours by those areas.
+// ---------------------------------------------------------------- SMAA
+// Subpixel morphological anti-aliasing (Jimenez et al., the reference
+// implementation's passes, kSmaaPasses below), in four modes: 1x; T2x, the
+// scene drawn with a subpixel jitter that alternates every frame and each
+// frame's result blended with the previous one, reprojected (ps_smaa_resolve);
+// S2x, on the game's own 2x MSAA (resolved by the game, see renderer.cpp);
+// 4x, both.
+//
+// 1. Edges (here: luma of the HDR scene through Luma(), with the reference's
+//    local contrast adaptation): r = with the left neighbour, g = with the
+//    one above. p0.x = threshold.
 
 float LumaLoad(int2 p) {
   p = clamp(p, int2(0, 0), int2(view_size.xy) - 1);
@@ -471,105 +473,121 @@ float LumaLoad(int2 p) {
 float2 ps_smaa_edges(VO i) : SV_Target {
   int2 p = int2(i.pos.xy);
   float l = LumaLoad(p);
-  float2 delta = abs(l - float2(LumaLoad(p + int2(-1, 0)), LumaLoad(p + int2(0, -1))));
+  float l_left = LumaLoad(p + int2(-1, 0)), l_top = LumaLoad(p + int2(0, -1));
+  float2 delta = abs(l - float2(l_left, l_top));
   float2 edges = step(p0.x, delta);
   if (edges.x + edges.y == 0.0) {
     return float2(0.0, 0.0);
   }
   float2 next = abs(l - float2(LumaLoad(p + int2(1, 0)), LumaLoad(p + int2(0, 1))));
-  float2 far = abs(float2(LumaLoad(p + int2(-1, 0)) - LumaLoad(p + int2(-2, 0)),
-                          LumaLoad(p + int2(0, -1)) - LumaLoad(p + int2(0, -2))));
+  float2 far = abs(float2(l_left - LumaLoad(p + int2(-2, 0)), l_top - LumaLoad(p + int2(0, -2))));
   float most = max(max(max(delta.x, delta.y), max(next.x, next.y)), max(far.x, far.y));
   return edges * step(most, 2.0 * delta);
 }
 
-float2 EdgeAt(int2 p) {
-  bool inside = all(p >= int2(0, 0)) && all(p < int2(view_size.xy));
-  return inside ? t0.Load(int3(clamp(p, int2(0, 0), int2(view_size.xy) - 1), 0)).rg : float2(0.0, 0.0);
-}
-
-static const int kSearch = 32;
-
-// How many pixels the run of edges (component `c`) goes on past p in `dir`.
-int RunLength(int2 p, int2 dir, int c) {
-  int n = 0;
-  [loop] for (; n < kSearch; ++n) {
-    if (EdgeAt(p + dir * (n + 1))[c] < 0.5) {
-      break;
+// 4. Temporal resolve (T2x, 4x): this frame's SMAA result blended with the
+//    previous frame's (its own SMAA result, not the blend: two frames, two
+//    jitter positions, no longer trail), fetched where this pixel was in the
+//    previous frame (camera reprojection from the view depth) and clamped to
+//    the colours around this pixel now: what moved by itself (characters,
+//    which have no motion vectors here) does not leave a ghost.
+//    t0 = this frame's result, t1 = the previous one, t2 = view depth.
+//    p0: x = weight of the previous frame (0 = none), y = 1 / the motion in
+//    pixels where the previous frame's weight is gone; i0.x = 1: reproject
+//    with the camera (else in place).
+float4 ps_smaa_resolve(VO i) : SV_Target {
+  int2 p = int2(i.pos.xy);
+  float4 cur = t0.Load(int3(p, 0));
+  if (p0.x <= 0.0) {
+    return cur;
+  }
+  float2 prev_uv = i.uv;
+  if (i0.x != 0u) {
+    float w = min(t2.Load(int3(p, 0)).r, 1.0e6);
+    float3 P = RayOf(i.uv) * w;
+    float4 prev = P.x * prev_vp[0] + P.y * prev_vp[1] + P.z * prev_vp[2] + prev_vp[3];
+    if (prev.w > 1.0e-3) {
+      float2 ndc = prev.xy / prev.w;
+      prev_uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     }
   }
-  return n;
-}
-
-// Height of the silhouette at a run's end: a crossing edge on this pixel's
-// side (+) or the neighbour's (-); none or both: the run is straight there.
-float EndHeight(float inside, float outside) { return inside > 0.5 ? (outside > 0.5 ? 0.0 : 0.5) : (outside > 0.5 ? -0.5 : 0.0); }
-
-// Area of the line (t0, h0) - (t1, h1) over [a, b].
-float SegmentArea(float a, float b, float t0_, float h0, float t1_, float h1) {
-  float lo = max(a, t0_), hi = min(b, t1_);
-  float slope = (h1 - h0) / (t1_ - t0_);
-  return hi > lo ? (h0 + slope * (lo - t0_) + h0 + slope * (hi - t0_)) * 0.5 * (hi - lo) : 0.0;
-}
-
-float2 RunArea(int before, int after, float h_start, float h_end) {
-  float len = float(before + after + 1), a = float(before), b = a + 1.0;
-  float s0 = 0.0, s1 = 0.0;
-  if (h_start != 0.0 && h_end != 0.0) {
-    s0 = SegmentArea(a, b, 0.0, h_start, len * 0.5, 0.0);
-    s1 = SegmentArea(a, b, len * 0.5, 0.0, len, h_end);
-  } else if (h_start != 0.0) {
-    s0 = SegmentArea(a, b, 0.0, h_start, len, 0.0);
-  } else if (h_end != 0.0) {
-    s0 = SegmentArea(a, b, 0.0, 0.0, len, h_end);
+  if (any(prev_uv < 0.0) || any(prev_uv > 1.0)) {
+    return cur;
   }
-  return float2(max(s0, 0.0) + max(s1, 0.0), max(-s0, 0.0) + max(-s1, 0.0));
+  float4 lo = cur, hi = cur;
+  int2 last = int2(view_size.xy) - 1;
+  [unroll] for (int k = 0; k < 9; ++k) {
+    if (k == 4) {
+      continue;
+    }
+    float4 c = t0.Load(int3(clamp(p + int2(k % 3 - 1, k / 3 - 1), int2(0, 0), last), 0));
+    lo = min(lo, c);
+    hi = max(hi, c);
+  }
+  float4 history = clamp(t1.SampleLevel(linear_clamp, prev_uv, 0), lo, hi);
+  float motion = length((i.uv - prev_uv) * view_size.xy);
+  float weight = p0.x * saturate(1.0 - motion * p0.y);
+  return lerp(cur, history, weight);
 }
+)";
 
+  // The reference SMAA's blending weight and neighbourhood blending passes
+  // (smaa/smaa_source.h, compiled after this prelude and before
+  // kSmaaPasses). The quality preset comes in as a macro (SMAA_PRESET_LOW ..
+  // SMAA_PRESET_ULTRA); the render target's size from the constants.
+  const char kSmaaPrelude[] = R"(
+cbuffer PostConstants : register(b0) {
+  float4 inv_vp[4];
+  float4 vp[4];
+  float4 prev_vp[4];
+  float4 target_size;
+  float4 view_size;
+  float4 depth_params;
+  float4 p0;
+  float4 p1;
+  uint4 i0;
+};
+
+Texture2D<float4> t0 : register(t0);
+Texture2D<float4> t1 : register(t1);
+Texture2D<float4> t2 : register(t2);
+SamplerState LinearSampler : register(s0);
+SamplerState PointSampler : register(s1);
+
+struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+
+#define SMAA_CUSTOM_SL 1
+#define SMAA_RT_METRICS float4(view_size.zw, view_size.xy)
+#define SMAATexture2D(tex) Texture2D tex
+#define SMAATexturePass2D(tex) tex
+#define SMAASampleLevelZero(tex, coord) tex.SampleLevel(LinearSampler, coord, 0)
+#define SMAASampleLevelZeroPoint(tex, coord) tex.SampleLevel(PointSampler, coord, 0)
+#define SMAASampleLevelZeroOffset(tex, coord, offset) tex.SampleLevel(LinearSampler, coord, 0, offset)
+#define SMAASample(tex, coord) tex.Sample(LinearSampler, coord)
+#define SMAASamplePoint(tex, coord) tex.Sample(PointSampler, coord)
+#define SMAASampleOffset(tex, coord, offset) tex.Sample(LinearSampler, coord, offset)
+#define SMAA_FLATTEN [flatten]
+#define SMAA_BRANCH [branch]
+#define SMAATexture2DMS2(tex) Texture2DMS<float4, 2> tex
+#define SMAALoad(tex, pos, sample) tex.Load(pos, sample)
+#define SMAAGather(tex, coord) tex.Gather(LinearSampler, coord, 0)
+)";
+
+  // 2. Blending weights: t0 = edges, t1 = the area texture, t2 = the search
+  //    texture; p0 = the subsample indices (0 for 1x, the jitter's for T2x).
+  // 3. Neighbourhood blending: t0 = color, t1 = the blending weights.
+  const char kSmaaPasses[] = R"(
 float4 ps_smaa_weights(VO i) : SV_Target {
-  int2 p = int2(i.pos.xy);
-  float2 e = EdgeAt(p);
-  float4 w = float4(0.0, 0.0, 0.0, 0.0);
-  if (e.g > 0.5) {
-    // Along x, between this row and the one above.
-    int before = RunLength(p, int2(-1, 0), 1), after = RunLength(p, int2(1, 0), 1);
-    int2 first = p - int2(before, 0), past = p + int2(after + 1, 0);
-    float h0 = before < kSearch ? EndHeight(EdgeAt(first).r, EdgeAt(first + int2(0, -1)).r) : 0.0;
-    float h1 = after < kSearch ? EndHeight(EdgeAt(past).r, EdgeAt(past + int2(0, -1)).r) : 0.0;
-    w.rg = RunArea(before, after, h0, h1);
-  }
-  if (e.r > 0.5) {
-    // Along y, between this column and the one on the left.
-    int before = RunLength(p, int2(0, -1), 0), after = RunLength(p, int2(0, 1), 0);
-    int2 first = p - int2(0, before), past = p + int2(0, after + 1);
-    float h0 = before < kSearch ? EndHeight(EdgeAt(first).g, EdgeAt(first + int2(-1, 0)).g) : 0.0;
-    float h1 = after < kSearch ? EndHeight(EdgeAt(past).g, EdgeAt(past + int2(-1, 0)).g) : 0.0;
-    w.ba = RunArea(before, after, h0, h1);
-  }
-  return w;
-}
-
-// t0 = color, t1 = weights.
-float4 ColorLoad(int2 p) { return t0.Load(int3(clamp(p, int2(0, 0), int2(view_size.xy) - 1), 0)); }
-float4 WeightLoad(int2 p) {
-  bool inside = all(p < int2(view_size.xy));
-  return inside ? t1.Load(int3(min(p, int2(view_size.xy) - 1), 0)) : float4(0.0, 0.0, 0.0, 0.0);
+  float2 pixcoord;
+  float4 offset[3];
+  SMAABlendingWeightCalculationVS(i.uv, pixcoord, offset);
+  return SMAABlendingWeightCalculationPS(i.uv, pixcoord, offset, t0, t1, t2, p0);
 }
 
 float4 ps_smaa_blend(VO i) : SV_Target {
-  int2 p = int2(i.pos.xy);
-  float4 w = WeightLoad(p);
-  float top = w.r, left = w.b;
-  float bottom = WeightLoad(p + int2(0, 1)).g, right = WeightLoad(p + int2(1, 0)).a;
-  float total = top + left + bottom + right;
-  float4 c = ColorLoad(p);
-  if (total <= 0.0) {
-    return c;
-  }
-  float4 mixed = ColorLoad(p + int2(0, -1)) * top + ColorLoad(p + int2(-1, 0)) * left +
-                 ColorLoad(p + int2(0, 1)) * bottom + ColorLoad(p + int2(1, 0)) * right;
-  float keep = max(1.0 - total, 0.0);
-  return (c * keep + mixed) / (keep + total);
+  float4 offset;
+  SMAANeighborhoodBlendingVS(i.uv, offset);
+  return SMAANeighborhoodBlendingPS(i.uv, offset, t0, t1);
 }
 )";
 } // namespace ao2::gpu

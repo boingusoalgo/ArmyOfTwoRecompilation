@@ -315,7 +315,12 @@ namespace
         {"Anisotropic filtering", nullptr, When::kNow, "ao2_anisotropic_16x", "b", "aniso",
          {{"Off", "false"}, {"16x", "true"}}},
         {"Anti-aliasing", nullptr, When::kNow, "ao2_anti_aliasing", "s", "aa",
-         {{"Off", "off"}, {"FXAA", "fxaa"}, {"SMAA", "smaa"}}},
+         {{"Off", "off"},
+          {"FXAA", "fxaa"},
+          {"SMAA 1x", "smaa"},
+          {"SMAA T2x", "smaa_t2x"},
+          {"SMAA S2x", "smaa_s2x"},
+          {"SMAA 4x", "smaa_4x"}}},
         {"Ambient occlusion", nullptr, When::kNow, "ao2_ambient_occlusion", "s", "ao",
          {{"Off", "off"}, {"SSAO", "ssao"}, {"HBAO", "hbao"}, {"GTAO", "gtao"}}},
         {"Motion blur", nullptr, When::kNow, "ao2_motion_blur", "n", "motion_blur",
@@ -324,6 +329,8 @@ namespace
          {{"Off", "0"}, {"On", "1"}}},
         {"Shadow resolution", nullptr, When::kNow, "ao2_shadow_resolution", "n", "shadow_res",
          {{"Auto", "0"}, {"1024", "1024"}, {"2048", "2048"}, {"4096", "4096"}}},
+        {"SMAA quality", nullptr, When::kNow, "ao2_smaa_quality", "s", "smaa_quality",
+         {{"Low", "low"}, {"Medium", "medium"}, {"High", "high"}, {"Ultra", "ultra"}}},
     };
     return settings;
   }
@@ -333,7 +340,7 @@ namespace
   Setting &GraphicsSectionSetting()
   {
     static Setting section = {"Section", nullptr, When::kNow, nullptr, "n", nullptr,
-                              {{"Display", "0"}, {"Effects", "1"}}};
+                              {{"Display", "0"}, {"Effects", "1"}, {"Anti-aliasing", "2"}}};
     return section;
   }
   constexpr int kGraphicsRows = 7;
@@ -341,6 +348,29 @@ namespace
       {0, 1, 2, 3, 4, 5, -1},
       {6, 7, 8, 9, 10, 11, -1},
   };
+
+  // The third section, Anti-aliasing: its settings by cvar (their indices
+  // in Settings() depend on the rows appended before them).
+  constexpr const char *kAntiAliasingSection[kGraphicsRows] = {"ao2_anti_aliasing", "ao2_smaa_quality"};
+
+  // The setting a section's row shows (an index into Settings()), -1: hidden.
+  int GraphicsRow(int section, int row)
+  {
+    if (section < 2)
+    {
+      return kGraphicsSections[section][row];
+    }
+    const char *cvar = kAntiAliasingSection[row];
+    for (size_t i = 0; cvar && i < Settings().size(); ++i)
+    {
+      if (Settings()[i].cvar && std::strcmp(Settings()[i].cvar, cvar) == 0)
+      {
+        return int(i);
+      }
+    }
+    return -1;
+  }
+  constexpr int kGraphicsSectionCount = 3;
 
   // --- The Controls page --------------------------------------------
 
@@ -724,7 +754,7 @@ namespace
       {
         return &GraphicsSectionSetting();
       }
-      int setting = kGraphicsSections[g_graphics_section][row.index - 1];
+      int setting = GraphicsRow(g_graphics_section, row.index - 1);
       return setting >= 0 ? &Settings()[setting] : nullptr;
     }
     if (row.page == Page::kPauseOptions)
@@ -1775,17 +1805,19 @@ namespace ao2::gfxmenu
 
   int SettingCount() { return static_cast<int>(Settings().size()); }
 
+  // The last section that shows it (the anti-aliasing row is also among the
+  // Effects on the game's page; the F1 menu lists it with SMAA quality).
   int SettingSection(int i)
   {
-    for (int section = 0; section < 2; ++section)
+    int found = 0;
+    for (int section = 0; section < kGraphicsSectionCount; ++section)
     {
-      if (std::find(std::begin(kGraphicsSections[section]), std::end(kGraphicsSections[section]), i) !=
-          std::end(kGraphicsSections[section]))
+      for (int row = 0; row < kGraphicsRows; ++row)
       {
-        return section;
+        found = GraphicsRow(section, row) == i ? section : found;
       }
     }
-    return 0;
+    return found;
   }
 
   const char *SettingLabel(int i) { return Settings()[i].label; }

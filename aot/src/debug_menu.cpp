@@ -954,7 +954,9 @@ namespace
         {"Vertical sync", "Syncs frames to the monitor: no tearing, slightly more input lag."},
         {"FPS counter", "Shows the frame rate in the corner; Detailed adds GPU, CPU and memory stats."},
         {"Anisotropic filtering", "Sharper textures on surfaces seen at an angle."},
-        {"Anti-aliasing", "Smooths jagged edges. SMAA is sharper, FXAA cheaper."},
+        {"Anti-aliasing", "Smooths jagged edges. FXAA is the cheapest; SMAA 1x is sharper; T2x also blends two "
+                          "jittered frames; S2x adds the game's 2x MSAA; 4x is both."},
+        {"SMAA quality", "How hard SMAA looks for edges. Higher catches more, including diagonals, at a small GPU cost."},
         {"Ambient occlusion", "Soft shadows in corners and under objects. GTAO looks best, SSAO costs least."},
         {"Motion blur", "Blur from camera movement."},
         {"Depth of field", "Blurs objects that are out of focus."},
@@ -1843,9 +1845,10 @@ namespace
       ImDrawList *dl = ImGui::GetWindowDrawList();
       float x0 = o.x, x1 = o.x + w, y = o.y;
 
-      for (int section = 0; section < 2; ++section)
+      static const char *const kSectionTitles[] = {"Display", "Effects", "Anti-aliasing"};
+      for (int section = 0; section < 3; ++section)
       {
-        y = Section(dl, x0, x1, y, Tr(section == 0 ? "Display" : "Effects"), a);
+        y = Section(dl, x0, x1, y, Tr(kSectionTitles[section]), a);
         int in_section = 0;
         for (int i = 0; i < ao2::gfxmenu::SettingCount(); ++i)
         {

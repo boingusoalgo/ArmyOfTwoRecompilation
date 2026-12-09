@@ -27,6 +27,7 @@ namespace AO2Launcher
         const string FirewallRule = "Army of Two (recomp)";
         // ao2_game_language's values besides "auto".
         static readonly string[] Languages = { "en", "ru", "pt", "fr", "de", "es", "it" };
+        static readonly string[] AntiAliasing = { "off", "fxaa", "smaa", "smaa_t2x", "smaa_s2x", "smaa_4x" };
 
         // The launcher's own folder first (the usual place: next to the game),
         // then the remembered path, then a few folders around the launcher.
@@ -252,7 +253,10 @@ namespace AO2Launcher
             a.Add(Flag("ao2_anisotropic_16x", s.Bool("aniso")));
             a.Add(Flag("ao2_native_gpu_vsync", s.Bool("vsync")));
             string aa = s["aa"];
-            a.Add("--ao2_anti_aliasing=" + (aa == "fxaa" || aa == "smaa" ? aa : "off"));
+            a.Add("--ao2_anti_aliasing=" + (Array.IndexOf(AntiAliasing, aa) >= 0 ? aa : "off"));
+            string smaa_quality = s["smaa_quality"];
+            a.Add("--ao2_smaa_quality=" +
+                  (smaa_quality == "low" || smaa_quality == "medium" || smaa_quality == "ultra" ? smaa_quality : "high"));
             string ao = s["ao"];
             a.Add("--ao2_ambient_occlusion=" + (ao == "ssao" || ao == "hbao" || ao == "gtao" ? ao : "off"));
             a.Add("--ao2_motion_blur=" + Math.Max(0, Math.Min(2, s.Int("motion_blur"))));
